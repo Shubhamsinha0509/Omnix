@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 
 import { agentTools, agents, db } from "@/db";
-import { getOwnedAgent } from "@/lib/agents";
+import { deleteOwnedConversation, getOwnedAgent } from "@/lib/agents";
 import { getCurrentUser } from "@/lib/auth";
 import { getConnection } from "@/lib/integrations/connections";
 import { destroySandbox, hasSandboxKey, vmSetupNotice } from "@/lib/sandbox";
@@ -149,6 +149,28 @@ export async function deleteAgent(agentId: string): Promise<ActionResult> {
 
   revalidatePath("/workspace", "layout");
   redirect("/workspace");
+}
+
+/**
+ * Deletes one chat, with its messages and run history (D61; lib/agents.ts). Refused while
+ * a reply is being written: deleting under a turn would leave it writing into a chat
+ * that's gone.
+ */
+export async function deleteConversation(agentId: string, conversationId: string): Promise<ActionResult> {
+  const user = await getCurrentUser();
+  if (!user) return { error: "You need to be signed in to delete a chat." };
+
+  try {
+    const outcome = await deleteOwnedConversation(user.id, agentId, conversationId);
+    if (outcome === "missing") return { error: "Chat not found." };
+    if (outcome === "busy") return { error: "A reply is still being written in this chat. Stop it or wait, then delete." };
+  } catch (error) {
+    console.error("Failed to delete chat:", error);
+    return { error: "Couldn't delete this chat. Please try again." };
+  }
+
+  revalidatePath("/workspace", "layout");
+  return undefined;
 }
 
 /**

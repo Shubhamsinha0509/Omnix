@@ -3,9 +3,9 @@
 import { useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { Bell, CreditCard, KeyRound, Loader2, Monitor, Moon, Palette, Plus, Sun, Trash2, User } from "lucide-react";
+import { Bell, CreditCard, Download, KeyRound, Loader2, Monitor, Moon, Palette, Plus, Sun, Trash2, User } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
@@ -24,6 +24,7 @@ const SECTIONS = [
   { id: "api-keys", label: "API keys", icon: KeyRound },
   { id: "billing", label: "Billing", icon: CreditCard },
   { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "your-data", label: "Your data", icon: Download },
   { id: "delete-account", label: "Delete account", icon: Trash2 },
 ] as const;
 
@@ -57,6 +58,37 @@ const useMounted = () =>
     () => true,
     () => false,
   );
+
+/** Why the last download didn't start: the export route sends the browser back here with it. */
+export type ExportRefusal = "signed-out" | "limited";
+
+/**
+ * Your data: one JSON file with everything the account holds (lib/export.ts, D61). A plain
+ * link, so the browser streams it to disk however large it is.
+ */
+export function YourDataSection({ refusal }: { refusal: ExportRefusal | null }) {
+  return (
+    <section id="your-data" className={cn(card, "gap-3")}>
+      <h2 className="text-h2 font-semibold">Your data</h2>
+      <p className="text-muted-foreground">
+        Download everything in your account as one JSON file: agents, chats, tasks, run history, approvals,
+        notifications, and which accounts are connected. Passwords and connection tokens are never included.
+        Files agents shared are listed with a link.
+      </p>
+      {refusal && (
+        <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-body-s text-destructive">
+          {refusal === "limited"
+            ? "You've downloaded your data several times this hour. Please try again later."
+            : "Please sign in again, then download your data."}
+        </p>
+      )}
+      <a href="/api/account/export" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "self-start")}>
+        <Download />
+        Download my data
+      </a>
+    </section>
+  );
+}
 
 /**
  * Delete account: everything goes — agents, chats, tasks, runs, files, VMs — and connected

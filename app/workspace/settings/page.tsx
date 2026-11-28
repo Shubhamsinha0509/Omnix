@@ -3,16 +3,21 @@ import {
   ApiKeysSection,
   AppearanceSection,
   DeleteAccountSection,
+  type ExportRefusal,
   NotificationsSection,
   ProfileSection,
   SettingsNav,
+  YourDataSection,
 } from "@/components/custom/settings/SettingsSections";
 import { getCurrentUser } from "@/lib/auth";
 
 /** Settings (design/reference/18-settings.html). */
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ export?: string }> }) {
   const user = await getCurrentUser();
   if (!user) return null;
+  // Set by /api/account/export when it couldn't start a download.
+  const { export: refused } = await searchParams;
+  const refusal: ExportRefusal | null = refused === "limited" || refused === "signed-out" ? refused : null;
 
   return (
     <PageWrap>
@@ -27,6 +32,7 @@ export default async function SettingsPage() {
           <AppearanceSection />
           <ApiKeysSection />
           <NotificationsSection />
+          <YourDataSection refusal={refusal} />
           <DeleteAccountSection email={user.email} />
         </div>
       </div>

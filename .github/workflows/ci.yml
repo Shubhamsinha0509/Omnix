@@ -72,3 +72,4 @@ jobs:
       - run: npm run verify:deadline
       - run: npm run verify:vm
       - run: npm run verify:mcp
+      - run: npm run verify:data
