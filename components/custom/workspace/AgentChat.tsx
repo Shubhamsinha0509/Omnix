@@ -16,6 +16,7 @@ import {
   Settings,
   SquarePen,
   Square,
+  Trash2,
   TriangleAlert,
   Wrench,
 } from "lucide-react";
@@ -27,8 +28,10 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { DeleteChatDialog } from "./DeleteChat";
 import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import {
   createEventParser,
@@ -235,6 +238,10 @@ export default function AgentChat({
       setError(null);
     }
   };
+
+  /** The chat on screen, if it has been saved: the one "Delete this chat" removes (D61). */
+  const currentChat = conversations.find((item) => item.id === conversationId);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const newChat = () => {
     requestRef.current++; // the in-flight request no longer owns this chat
@@ -521,9 +528,32 @@ export default function AgentChat({
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuGroup>
+                {currentChat && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={isStreaming}
+                      onClick={() => setDeleteOpen(true)}
+                    >
+                      <Trash2 />
+                      Delete this chat
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+          <DeleteChatDialog
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            agentId={agent.id}
+            chat={currentChat ?? null}
+            onDeleted={() => {
+              newChat();
+              router.refresh();
+            }}
+          />
 
           <Button
             variant="outline"

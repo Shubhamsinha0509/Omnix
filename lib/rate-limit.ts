@@ -21,6 +21,8 @@ export const RATE_LIMITS = {
   vmActionPerMinute: { limit: 20, windowMs: 60_000, what: "VM actions a minute" },
   /** "Run now" on a task; each one is a full background run. */
   runNowPerMinute: { limit: 5, windowMs: 60_000, what: "manual task runs a minute" },
+  /** "Download my data" reads every table the account has (D61). */
+  exportPerHour: { limit: 5, windowMs: 60 * 60_000, what: "data downloads an hour" },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

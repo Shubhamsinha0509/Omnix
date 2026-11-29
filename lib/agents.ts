@@ -76,6 +76,35 @@ export async function claimConversation(
   return exists ? "busy" : "missing";
 }
 
+/**
+ * Deletes one of the user's chats (D61), unless a reply is being written in it. Same shape
+ * as `claimConversation`: the lease check and the delete are one statement, so a turn
+ * can't start in between. Through the database its messages go too, and so do the runs it
+ * started with their steps and approvals; files the agent shared stay (they are the agent's,
+ * and expire on their own, D43).
+ */
+export async function deleteOwnedConversation(
+  userId: number,
+  agentId: string,
+  conversationId: string,
+): Promise<"deleted" | "busy" | "missing"> {
+  if (!UUID_PATTERN.test(agentId) || !UUID_PATTERN.test(conversationId)) return "missing";
+
+  const owned = and(
+    eq(conversations.id, conversationId),
+    eq(conversations.agentId, agentId),
+    eq(conversations.userId, userId),
+  );
+  const [deleted] = await db
+    .delete(conversations)
+    .where(and(owned, or(isNull(conversations.busyUntil), lt(conversations.busyUntil, sql`now()`))))
+    .returning({ id: conversations.id });
+  if (deleted) return "deleted";
+
+  const [exists] = await db.select({ id: conversations.id }).from(conversations).where(owned).limit(1);
+  return exists ? "busy" : "missing";
+}
+
 /** Releases a conversation's lease and marks it as just updated. */
 export async function releaseConversation(conversationId: string) {
   await db

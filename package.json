@@ -23,7 +23,8 @@
     "verify:account-deletion": "node --no-warnings scripts/verify-account-deletion.ts",
     "verify:inngest": "node --no-warnings scripts/verify-inngest.ts",
     "verify:deadline": "node --no-warnings scripts/verify-deadline.ts",
-    "verify:model": "node --no-warnings scripts/verify-model.ts"
+    "verify:model": "node --no-warnings scripts/verify-model.ts",
+    "verify:data": "node --no-warnings scripts/verify-data.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
