@@ -754,13 +754,15 @@ async function streamTurn(args: {
     }
 
     if (choice?.finish_reason) finishReason = choice.finish_reason;
-    if (chunk.usage) {
-      inputTokens = chunk.usage.prompt_tokens ?? inputTokens;
-      outputTokens = chunk.usage.completion_tokens ?? outputTokens;
+    // Groq reports a streamed response's usage under `x_groq`; everyone else in `usage`.
+    const usage = chunk.usage ?? chunk.x_groq?.usage;
+    if (usage) {
+      inputTokens = usage.prompt_tokens ?? inputTokens;
+      outputTokens = usage.completion_tokens ?? outputTokens;
       serverToolCalls = Math.max(
         serverToolCalls,
-        chunk.usage.server_tool_use_details?.tool_calls_executed ?? 0,
-        chunk.usage.server_tool_use?.web_search_requests ?? 0,
+        usage.server_tool_use_details?.tool_calls_executed ?? 0,
+        usage.server_tool_use?.web_search_requests ?? 0,
       );
     }
   }
@@ -795,11 +797,20 @@ async function streamTurn(args: {
   };
 }
 
+type StreamUsage = {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  server_tool_use_details?: { tool_calls_requested?: number; tool_calls_executed?: number };
+  /** Search count as some OpenRouter responses report it; read as well, never relied on alone. */
+  server_tool_use?: { web_search_requests?: number };
+};
+
 /**
  * The parts of a streamed chunk we read. The SDK's own chunk type doesn't carry
- * OpenRouter's `annotations` or `server_tool_use_details`, so this describes both.
+ * OpenRouter's `annotations` and `server_tool_use_details`, or Groq's `x_groq`.
  */
 type StreamChunk = {
+  x_groq?: { usage?: StreamUsage | null } | null;
   choices?: {
     delta?: {
       content?: string | null;
@@ -812,13 +823,7 @@ type StreamChunk = {
     };
     finish_reason?: string | null;
   }[];
-  usage?: {
-    prompt_tokens?: number;
-    completion_tokens?: number;
-    server_tool_use_details?: { tool_calls_requested?: number; tool_calls_executed?: number };
-    /** Search count as some OpenRouter responses report it; read as well, never relied on alone. */
-    server_tool_use?: { web_search_requests?: number };
-  } | null;
+  usage?: StreamUsage | null;
 };
 
 /**
@@ -1254,7 +1259,7 @@ function describeArgs(tool: ToolDefinition, toolArgs: Record<string, unknown>) {
       return undefined;
     }
   }
-  if (tool.key === "gmail.search" && typeof toolArgs.query === "string") {
+  if ((tool.key === "gmail.search" || tool.key === "web.search") && typeof toolArgs.query === "string") {
     return toolArgs.query.slice(0, 60);
   }
   if ((tool.key === "gmail.send" || tool.key === "gmail.create_draft") && Array.isArray(toolArgs.to)) {

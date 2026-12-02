@@ -83,7 +83,7 @@ row, so access actually ends rather than only our copy of the token disappearing
   fallback to something weaker. The app still starts without it, so nothing is blocked
   until a token actually needs storing.
 - Tokens are never sent to the browser, never put in prompts, never placed in a sandbox VM, and our code never logs them. One caveat: a URL the model chose can itself carry a secret (`?access_token=…`), and tool arguments and results are logged. So the audit log also cleans URLs — credentials in `user:pass@` and secret-looking query parameters are replaced with `[redacted]`, and tool arguments are parsed before logging so nested credential keys are caught (`lib/agent/runs.ts`, `lib/agent/runner.ts`). That is a safety net based on names, not a guarantee.
-- `.env` holds our own secrets (`NEXTAUTH_SECRET`, `DATABASE_URL`, `OPENROUTER_API_KEY`, OAuth client secrets, the token-encryption key). It must never be committed. In production, secrets live in the hosting provider's secret store.
+- `.env` holds our own secrets (`NEXTAUTH_SECRET`, `DATABASE_URL`, `GROQ_API_KEY`, `TAVILY_API_KEY`, OAuth client secrets, the token-encryption key). It must never be committed. In production, secrets live in the hosting provider's secret store.
 
 ## Agents acting with nobody watching
 
@@ -143,7 +143,7 @@ Other providers (Slack App Directory, Atlassian, Notion) have their own review p
   and the row is kept; notifications are deleted after 90 days. So the audit trail — what
   ran, when, and whether it worked — lasts for ever, and the email and web content inside
   it does not.
-- Data sent to models: OpenRouter routes to whichever provider serves the chosen model, so the data-use terms are that provider's, not OpenRouter's. Check them per model before real user data is involved. (**Open**)
+- Data sent to models: by default Groq (D63), which by its own docs keeps no customer data from inference requests by default (console.groq.com/docs/your-data). On OpenRouter the terms are those of whichever provider serves the model, which is why production refuses its `:free` models (D59). Search queries go to Tavily. (**Decided**, D63)
 
 ## Checklist before any public deployment
 

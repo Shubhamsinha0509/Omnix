@@ -106,6 +106,11 @@ export type ToolDefinition = {
    */
   untrustedOutput?: boolean;
   /**
+   * False when the server isn't set up for this tool (`web.search` without a Tavily key).
+   * It is then neither offered to the model nor listed in settings, like VM tools without E2B.
+   */
+  available?: () => boolean;
+  /**
    * Describes exactly what a call would do, for the approval card. Every tool that can
    * need approval has one: a card reading "the agent wants to use gmail.send" tells the
    * user nothing they can actually judge.
@@ -118,6 +123,9 @@ export type ToolDefinition = {
  * A tool OpenRouter executes on its own side, mid-request (a server tool). There is
  * nothing for us to run, so we only declare it and log what it did — we learn that from
  * the citations and usage the response carries back. See decision D27.
+ *
+ * No built-in tool is one since D63 (`web.search` became a Tavily tool of ours, which works
+ * on every provider). The runner's support stays, for a provider-run tool later.
  */
 export type NativeToolDefinition = {
   key: string;

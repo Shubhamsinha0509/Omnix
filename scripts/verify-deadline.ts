@@ -23,7 +23,7 @@ function check(name: string, condition: unknown, detail?: unknown) {
   console.log(`  ${condition ? "ok  " : "FAIL"} ${name}${condition || detail === undefined ? "" : ` — ${JSON.stringify(detail)}`}`);
 }
 
-/** A stand-in for OpenRouter: asks for `time.now` until it has a tool result, then answers. */
+/** A stand-in for the AI provider: asks for `time.now` until it has a tool result, then answers. */
 function fakeModel() {
   let requests = 0;
   const server = http.createServer((req, res) => {
@@ -53,8 +53,9 @@ async function main() {
   const model = fakeModel();
   await new Promise<void>((resolve) => model.server.listen(0, "127.0.0.1", resolve));
   const port = (model.server.address() as { port: number }).port;
-  process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${port}/v1`;
-  process.env.OPENROUTER_API_KEY = "fake-key-for-local-test";
+  process.env.AI_BASE_URL = `http://127.0.0.1:${port}/v1`;
+  process.env.AI_PROVIDER = "groq";
+  process.env.GROQ_API_KEY = "fake-key-for-local-test";
 
   const { runAgent, LIMITS } = await import("@/lib/agent/runner");
   const { db, users, agents, runSteps } = await import("@/db");

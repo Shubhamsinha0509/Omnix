@@ -34,9 +34,14 @@ function defaultEnabled(tool: AnyTool) {
   return !("provider" in tool && tool.provider) && tool.risk === "read";
 }
 
-/** VM tools exist only when E2B is configured; without it they aren't offered or listed. */
+/**
+ * VM tools exist only when E2B is configured, and a tool with its own check (`web.search`
+ * needs a Tavily key) only when that passes; otherwise they aren't offered or listed.
+ */
 function available(tool: AnyTool) {
-  return isNativeTool(tool) || tool.runsIn !== "sandbox" || hasSandboxKey();
+  if (isNativeTool(tool)) return true;
+  if (tool.available && !tool.available()) return false;
+  return tool.runsIn !== "sandbox" || hasSandboxKey();
 }
 
 /**
@@ -246,7 +251,7 @@ function providerName(provider: string | null) {
  */
 const TOOL_SUMMARIES: Record<string, string> = {
   "time.now": "Look up the current date and time in your timezone.",
-  "web.search": "Search the web. Billed per search on top of tokens.",
+  "web.search": "Search the web and get the top results, with links.",
   "web.fetch": "Read a public web page or JSON API by URL.",
   "gmail.search": "Find messages in your mailbox.",
   "gmail.read": "Read one message in full, including attachment names.",

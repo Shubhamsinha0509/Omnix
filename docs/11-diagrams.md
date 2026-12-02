@@ -39,7 +39,8 @@ flowchart TB
 
     subgraph outside["Outside services"]
         direction LR
-        openrouter["OpenRouter<br/>model + web search"]
+        openrouter["Groq (or OpenRouter)<br/>model"]
+        tavily["Tavily<br/>web search"]
         e2b["E2B<br/>one VM per agent"]
         google["Google<br/>sign-in + Gmail"]
         github["GitHub<br/>sign-in"]
@@ -54,7 +55,7 @@ flowchart TB
     runner --> db
     runner --> openrouter
     runner --> tools
-    tools --> e2b & google & mcp
+    tools --> e2b & google & mcp & tavily
     auth --> google & github
     conn --> google & mcp
     approve -. "approval/decided" .-> inngest
@@ -229,7 +230,7 @@ sequenceDiagram
     participant C as Chat route
     participant R as Runner
     participant DB as Postgres
-    participant M as OpenRouter
+    participant M as Groq (model)
     participant T as Tool
     participant A as Approval route
 
