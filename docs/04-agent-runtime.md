@@ -35,15 +35,20 @@ The first four live in `LIMITS` in `lib/agent/runner.ts`. Hitting one is not an 
 the run finishes with whatever it has:
 
 - **Tool calls:** calls past the limit get an error result the model can read, the limit
-  is logged, and the user gets a note. Searches OpenRouter runs server-side count toward
-  the same budget, and `web.search` stops being offered once it is spent.
-- **Iterations:** if the fifteenth turn asks for tools, those tools run, then the runner
-  logs the limit and shows the user a note **without calling the model again** — so the
-  model never sees those last results.
+  is logged, and the user gets a note. `web.search` is an ordinary tool call (D63), so each
+  search counts like any other.
+- **Iterations:** the last turn (the fifteenth, or the one with too little time left for a
+  tool) is sent **without tools**, with the tool history rewritten as text and a note to answer
+  now, so the user gets an answer from what was found (D64). If the provider refuses that turn
+  anyway, the run stops with the limit note.
+- **Request size:** before each model call the request is fitted to the provider's budget
+  (`lib/agent/context-budget.ts`, D64; Groq free tier: 5,000 tokens): already-read tool results
+  are cut to an excerpt, then unread ones share what is left, then the oldest chat exchanges go.
+  Only the copy sent changes; the run log and the stored chat keep everything.
 - **Timeouts and output size:** the tool's result says what happened (stopped, or
   trimmed) and the model carries on.
 
-Tool calling is the OpenAI format, which OpenRouter speaks for every model (D26): tools
+Tool calling is the OpenAI format, which both providers, Groq and OpenRouter, speak (D26, D63): tools
 go out as `{ type: "function", function: { name, description, parameters } }`, and the
 model replies with `tool_calls`. Three details matter in practice:
 
@@ -107,14 +112,12 @@ token is decrypted one call before it is used, by `openConnection()` in
 `lib/integrations/access.ts`, which also refreshes it and marks the connection revoked
 when the provider stops accepting it.
 
-**Native tools** are the exception: `web.search` is OpenRouter's `openrouter:web_search`
-**server tool** (decision D27), so there is nothing of ours to execute — the model decides
-when to search, OpenRouter runs it mid-request and feeds the results straight back. It is
-declared as a `NativeToolDefinition` whose whole wire form is its type, and the runner
-learns what it did from the `url_citation` annotations and
-`usage.server_tool_use_details` on the response, then logs it like any other tool call.
-
-If the provider refuses a server tool, the run doesn't die with it: see D25.
+`web.search` is an ordinary tool of ours since D63: it calls Tavily's search API and returns
+the top results (title, URL, a short extract, the date when known); the model then reads pages
+in full with `web.fetch`. It is offered only when `TAVILY_API_KEY` is set (`available()` on the
+definition). Before D63 it was OpenRouter's `openrouter:web_search` **server tool** (D27), which
+charged per search even on free models and existed only on OpenRouter. The runner still supports
+such provider-run tools (`NativeToolDefinition`, D25), but no built-in tool is one now.
 
 - Tools come from two sources: **built-in** (defined in code, e.g. Gmail, web, sandbox) and **MCP** — **built** in Phase 5: a connected server's own `tools/list`, wrapped in the same `ToolDefinition` shape by `lib/mcp/tools.ts`, with `risk: "write"` unless we have reviewed that tool as read-only (D49). Three things follow from a tool not being ours:
   - Its `inputSchema` is passed to the model **unchanged** (`openParameters`) and its arguments are checked loosely, because `validateArgs` drops properties it doesn't recognise and a nested filter object quietly disappearing would mean sending the server a different call than the one the model wrote — and than the approval card showed.
@@ -128,7 +131,7 @@ If the provider refuses a server tool, the run doesn't die with it: see D25.
 
 | Tool | Risk | Phase |
 |---|---|---|
-| `web.search` (OpenRouter server tool), `web.fetch` (ours) | read | 2 — **built** |
+| `web.search` (Tavily, D63), `web.fetch` (ours) | read | 2 — **built** |
 | `time.now` (current date/time in the user's timezone) | read | 2 — **built** |
 | `gmail.search`, `gmail.read` | read | 3 — **built** |
 | `gmail.create_draft` | write | 3 — **built** |
@@ -143,7 +146,7 @@ If the provider refuses a server tool, the run doesn't die with it: see D25.
 |---|---|---|
 | **Chat** | User message → API route → `runAgent` (streamed) | built |
 | **Manual "Run now"** | Button → `agent/task.run` event → the same Inngest function a schedule uses | built |
-| **Schedule** | One Inngest cron checks for due tasks every minute and fans out `agent/task.run` events; the per-task cron is read in the user's timezone from `tasks` (D40) | built |
+| **Schedule** | One Inngest cron checks for due tasks every 5 minutes (D62) and fans out `agent/task.run` events; the per-task cron is read in the user's timezone from `tasks` (D40) | built |
 | **Event** | Webhooks / push notifications (Gmail push via Pub/Sub, Slack Events API) → Inngest event → matching tasks | 5 |
 
 Background runs use Inngest so each model call and tool call is a separate `step.run()` — if step 5 fails, Inngest retries step 5, not the whole run, and steps whose completion Inngest has already recorded are not run again.

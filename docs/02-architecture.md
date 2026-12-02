@@ -9,7 +9,7 @@
                          │  API routes / server actions                                           │
                          │     │                                                                  │
                          │     ▼                                                                  │
-                         │  Agent runner  ──► OpenRouter (any model)                                      │
+                         │  Agent runner  ──► Groq or OpenRouter (D63)                                    │
                          │     │                                                                  │
                          │     ├──► Tool registry ──► Gmail (our own code)                        │
                          │     │                  └──► MCP client ──► remote MCP servers          │
@@ -29,7 +29,7 @@
 | **Web app** (Next.js App Router) | All UI and API routes | **Decided**, in use |
 | **Auth** (NextAuth v4, JWT sessions) | Sign-in with GitHub and Google; users saved to Neon on sign-in | **Decided**, in use |
 | **Database** (Neon Postgres + Drizzle ORM) | All persistent data | **Decided**, in use |
-| **Model** (OpenRouter via the `openai` SDK) | Reasoning and tool calling | **Decided** (D26), chat route and tool calling built |
+| **Model** (Groq by default, or OpenRouter, via the `openai` SDK) | Reasoning and tool calling | **Decided** (D26, D63), chat route and tool calling built |
 | **Agent runner** | One loop that runs any agent: model ⇄ tools, with logging | **Built** (`lib/agent/runner.ts`) — see [agent runtime](04-agent-runtime.md) |
 | **Tool registry** | Every tool's name, schema, permission level and code | **Built** (`lib/tools/`): `time.now`, `web.search`, `web.fetch`, the four `gmail.*` tools |
 | **Integrations layer** | Gmail built in-house; other apps via an **MCP client** talking to allow-listed remote MCP servers | Gmail **built** (`lib/integrations/`); MCP **proposed** — see [integrations](05-integrations.md) |
@@ -62,7 +62,7 @@ Rule of thumb: anything that might take longer than ~60 seconds, or needs to sur
 
 ## Request flow: scheduled task (today)
 
-1. `task-scheduler` (an Inngest cron, every minute) asks the database for enabled tasks
+1. `task-scheduler` (an Inngest cron, every 5 minutes, D62) asks the database for enabled tasks
    whose `next_run_at` has passed, **claims** each one with a conditional `UPDATE` that
    moves its clock forward, and sends one `agent/task.run` event per claim. The event's id
    is the task plus its due time, so the same due time can never run twice (D40).
@@ -87,7 +87,7 @@ Rule of thumb: anything that might take longer than ~60 seconds, or needs to sur
 | UI | React 19, Tailwind CSS v4, shadcn/ui (`base-nova` style, Base UI primitives), Lucide icons |
 | Auth | next-auth 4 (JWT) |
 | DB | Neon Postgres, Drizzle ORM 0.45, `postgres` driver |
-| AI | OpenRouter via the `openai` SDK, model `nvidia/nemotron-3-ultra-550b-a55b:free` for testing (D38; set in `lib/ai.ts`) |
+| AI | Groq's free tier via the `openai` SDK, model in `AI_MODEL` (default `openai/gpt-oss-120b`); OpenRouter optional. Web search through Tavily (D63; `lib/ai.ts`, `lib/tools/web.ts`) |
 | Jobs | Inngest 3 — `lib/inngest/` (scheduler, task runner, retention sweep) |
 | Email | Resend HTTP API, no SDK (`RESEND_API_KEY`, `EMAIL_FROM`); optional — D44 |
 | Avatars | DiceBear `clay` style (by seed) |
@@ -126,7 +126,7 @@ app/
 lib/
   auth.ts                          auth config + getCurrentUser()
   agents.ts                        getOwnedAgent(), listConversations()
-  ai.ts                            OpenRouter client, model, system prompt
+  ai.ts                            AI provider client, model, system prompt
   agent-limits.ts                  limits a browser form and the server both need
   tasks.ts                         tasks: CRUD, next_run_at, claiming what is due
   notifications.ts                 in-app delivery + the inbox query

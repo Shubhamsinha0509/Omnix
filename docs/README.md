@@ -25,64 +25,50 @@ These documents are the plan we build from. Read them before starting a new feat
 - **Proposed** — recommended, waiting for agreement before building.
 - **Open** — not decided yet; listed in [open questions](10-open-questions.md).
 
-## Getting the OpenRouter key
+## Getting the AI keys
 
-The app needs one key to work: `OPENROUTER_API_KEY`. Without it every chat returns
-"AI isn't set up yet" (`hasModelKey()` in `lib/ai.ts`).
+Omnix runs on two free services (decision D63): **Groq** for the model and **Tavily** for web
+search. Neither needs a card, and neither bills you: past its limits, each refuses the request.
 
-1. Go to [openrouter.ai/keys](https://openrouter.ai/keys) and create a key.
-2. Put it in `.env` — `OPENROUTER_API_KEY=sk-or-…`. `.env` is gitignored; never commit it.
-3. Add a few dollars of credit at [openrouter.ai/credits](https://openrouter.ai/credits).
-   Paid models and `web.search` both draw on it.
-4. Restart `npm run dev`. Next.js reads `.env` at boot, so a running server won't pick it up.
-5. Check the pieces separately — the "Searching the web" line in chat proves none of them
-   on its own:
-   - **A local tool call:** ask "what's the date today?" or "read https://example.com".
-     Chat shows a "Reading the page" (or time) line, and the answer uses the result —
-     that is our own function-calling path, end to end.
-   - **The run log:** confirm the turn was recorded — a new row in `runs` with
-     `status = 'succeeded'` and its `run_steps` (`npm run db:studio`, or
-     `select type, tool from run_steps order by created_at desc limit 10;`).
-   - **Web search:** ask something only the web knows ("what's in the news today?"). It
-     worked if the reply cites sources and `run_steps` has a `web.search` tool_call row.
+1. **Groq:** create a key at [console.groq.com/keys](https://console.groq.com/keys) and put it
+   in `.env` as `GROQ_API_KEY=gsk_…`. Without it every chat says AI isn't set up yet
+   (`modelNotice()` in `lib/ai.ts`).
+2. **Tavily:** create a key at [app.tavily.com](https://app.tavily.com) and put it in `.env` as
+   `TAVILY_API_KEY=tvly-…`. Without it agents have no `web.search`; `web.fetch` still works.
+3. `.env` is gitignored; never commit it. Restart `npm run dev`: Next.js reads `.env` at boot.
+4. Check the pieces separately:
+   - **A local tool call:** ask "what's the date today?" or "read https://example.com". Chat
+     shows a "Reading the page" (or time) line, and the answer uses the result.
+   - **Web search:** ask something only the web knows ("what's in the news today?"). Chat shows
+     "Searching the web" with the query, and the reply cites links.
+   - **The run log:** a new row in `runs` with `status = 'succeeded'` and its `run_steps`
+     (`npm run db:studio`).
 
 ### Choosing the model
 
-Set `OPENROUTER_MODEL` in `.env` to an OpenRouter model id, then restart `npm run dev`.
-That one setting applies to every agent; no code change is needed (D39). Left empty, the
-free default in `lib/ai.ts` is used (`nvidia/nemotron-3-ultra-550b-a55b:free`, D38). The
-paid model we recommend is `deepseek/deepseek-chat-v3.1` ($0.25 / $0.95 per 1M tokens
-in/out), which needs credit on the account. The free `:free` models are fine for poking at the chat, but don't
-point one at a real inbox: they are rate limited in a way an agent loop feels, and a free
-provider may log the prompts — which from Phase 3 contain somebody's email (D32, D34).
+Set `AI_MODEL` in `.env`, then restart. It applies to every agent; no code change is needed
+(D39). Locally, left empty, it is `openai/gpt-oss-120b`; production requires it to be set (D59).
+**The model must support tool calling:** Groq lists which do at
+[console.groq.com/docs/models](https://console.groq.com/docs/models) (for example
+`openai/gpt-oss-120b`, `llama-3.3-70b-versatile`).
 
-One key reaches every model, so switching is a one-line change — that is the main reason
-we are on OpenRouter (decision D26). Browse ids and prices at
-[openrouter.ai/models](https://openrouter.ai/models); the catalogue is also readable as
-JSON from `https://openrouter.ai/api/v1/models`, which is handy for checking what a model
-costs and whether it supports tool calling before switching to it:
+**OpenRouter** still works instead: `AI_PROVIDER=openrouter`, `OPENROUTER_API_KEY`, and an
+OpenRouter id in `AI_MODEL` (the old `OPENROUTER_MODEL` is still read). Production refuses its
+`:free` models, whose hosts may log prompts (D59). With only an OpenRouter key in `.env`, that is
+what Omnix uses.
 
-```bash
-curl -s https://openrouter.ai/api/v1/models | jq '.data[] | select(.id=="deepseek/deepseek-chat-v3.1") | {id, pricing, supported_parameters}'
-```
+### Free-tier limits
 
-**The model must support tool calling.** Of 478 models, 415 do — check for `"tools"` in
-its `supported_parameters` before picking one, or the agent loses every tool it has. Free
-`:free` models exist and work, but they are rate limited and unproven for agent loops.
-
-### What costs money
-
-- **Tokens**, at the chosen model's rate.
-- **`web.search`**, billed per search on top of tokens (decision D27) — the default Exa
-  engine is around $0.007 a search for up to 10 results. The model decides when to search,
-  so a chatty agent can run several in one answer. `run_steps` records **one aggregated**
-  `web.search` tool_call and tool_result per model turn (with the count), not a row per
-  search, so it is not a billing ledger — reconcile spend against OpenRouter's own usage
-  page.
-- **`web.fetch` is free** — it is our own code, not a server tool (decision D28).
-
-If the account runs dry, OpenRouter answers with **402** and the chat says so in plain
-words rather than failing silently (`lib/agent/errors.ts`).
+- **Groq** limits requests and tokens per minute and per day, per model; your own numbers are at
+  [console.groq.com/settings/limits](https://console.groq.com/settings/limits). One agent answer
+  that uses tools is several requests. Every free chat model allows **8,000 tokens a minute**, and a
+  request bigger than that is refused outright, so Omnix fits each request to 5,000 (D64): results
+  the model has already read are cut to an excerpt first. A research question takes 10 seconds to
+  a few minutes, mostly waiting for the minute's allowance. `AI_REQUEST_TOKENS` raises the budget
+  on a paid tier.
+- **Tavily**'s free plan is 1,000 credits a month; each search Omnix makes is a basic search,
+  one credit. Used up, the agent is told and answers without searching.
+- **`web.fetch` is free**: it is our own code (decision D28).
 
 ## Connecting Gmail
 
@@ -210,7 +196,7 @@ Three functions are served (`lib/inngest/functions.ts`):
 
 | Function | Trigger | What it does |
 |---|---|---|
-| `task-scheduler` | cron, every minute | Claims tasks whose `next_run_at` has passed and fans out one event each (D40) |
+| `task-scheduler` | cron, every 5 minutes (D62) | Claims tasks whose `next_run_at` has passed and fans out one event each (D40) |
 | `agent-task-run` | `agent/task.run` | Runs one task: the agent, each step durable, then delivery (D41) |
 | `retention-sweep` | cron, 04:10 UTC | Empties run-step payloads older than 30 days (D43) |
 

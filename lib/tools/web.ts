@@ -4,7 +4,7 @@ import { isIP } from "node:net";
 import { Agent, fetch, type Response } from "undici";
 
 import { extractTitle, htmlToText } from "@/lib/html-text";
-import type { NativeToolDefinition, ToolDefinition } from "./types";
+import type { ToolDefinition } from "./types";
 
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_BYTES = 600_000; // stop downloading long before a huge page fills memory
@@ -22,19 +22,118 @@ const READABLE_TYPES = [
   "text/xml",
 ];
 
+const TAVILY_URL = "https://api.tavily.com/search";
+const SEARCH_TIMEOUT_MS = 15_000;
+/** Each result's extract, so five results stay well inside a free-tier token budget. */
+const MAX_EXTRACT_CHARS = 1_200;
+
+/** True when web search is configured: a Tavily key (D63). */
+export function hasSearchKey() {
+  return Boolean(process.env.TAVILY_API_KEY);
+}
+
 /**
- * Web search, run by OpenRouter itself as a server tool: the model decides when to
- * search and with what query, OpenRouter runs it and feeds the results straight back.
- * We declare it and log the sources it cited; there is no request of ours to execute.
+ * Web search, through Tavily's search API (D63). A plain tool of ours, so it works with any
+ * provider and model: OpenRouter's own search (D27) charged per search even on free models
+ * and only existed on OpenRouter.
  *
- * It works with any tool-calling model, so it survives a change of `CHAT_MODEL`, and it
- * is billed per search on top of tokens. See decision D27.
+ * Tavily's free plan is 1,000 credits a month and a basic search costs one, so this always
+ * asks for a basic search. The results are snippets: the model reads a page in full with
+ * `web.fetch`. Without TAVILY_API_KEY the tool isn't offered at all.
  */
-export const webSearch: NativeToolDefinition = {
+export const webSearch: ToolDefinition = {
   key: "web.search",
   label: "Searching the web",
+  description:
+    "Search the web. Returns the top results, each with its title, URL, a short extract and, when " +
+    "known, its date. Use it for anything recent or anything you would otherwise guess. The extracts " +
+    "are short: open the most relevant results with web.fetch before relying on them, and cite the URLs.",
   risk: "read",
-  native: "openrouter:web_search",
+  runsIn: "server",
+  untrustedOutput: true,
+  available: hasSearchKey,
+  parameters: {
+    type: "object",
+    properties: {
+      query: { type: "string", description: "What to search for, as you would type it into a search engine.", maxLength: 400 },
+      maxResults: { type: "integer", description: "How many results. Default 5, maximum 10.", minimum: 1, maximum: 10 },
+      topic: {
+        type: "string",
+        enum: ["general", "news"],
+        description: "news for current events and recent announcements; general (the default) for everything else.",
+      },
+      timeRange: {
+        type: "string",
+        enum: ["day", "week", "month", "year"],
+        description: "Only results from this recent period. Leave out for any time.",
+      },
+    },
+    required: ["query"],
+    additionalProperties: false,
+  },
+  async execute(ctx, args) {
+    const key = process.env.TAVILY_API_KEY;
+    if (!key) return { error: "Web search isn't set up on this server." };
+
+    const query = String(args.query ?? "").trim();
+    if (!query) return { error: "The search query was empty." };
+
+    const timeout = AbortSignal.timeout(SEARCH_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(TAVILY_URL, {
+        method: "POST",
+        signal: AbortSignal.any([timeout, ctx.signal]),
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query,
+          search_depth: "basic",
+          max_results: typeof args.maxResults === "number" ? args.maxResults : 5,
+          topic: args.topic === "news" ? "news" : "general",
+          ...(typeof args.timeRange === "string" ? { time_range: args.timeRange } : {}),
+          include_answer: false,
+          include_raw_content: false,
+        }),
+      });
+    } catch (error) {
+      if (timeout.aborted) return { error: `The search took longer than ${SEARCH_TIMEOUT_MS / 1000}s.` };
+      if (ctx.signal.aborted) return { error: "Cancelled." };
+      return { error: `Couldn't reach the search service: ${describeFetchError(error)}` };
+    }
+
+    if (!response.ok) {
+      await discard(response);
+      // The key or the month's allowance is the server's problem, not the model's to fix.
+      if (response.status === 401) {
+        console.error("web.search: Tavily rejected TAVILY_API_KEY.");
+        return { error: "Web search isn't working on this server right now. Answer without it, and say so." };
+      }
+      if (response.status === 432 || response.status === 433) {
+        console.error(`web.search: Tavily's plan limit is used up (${response.status}).`);
+        return { error: "Web search has used up its allowance for this month. Answer without it, and say so." };
+      }
+      if (response.status === 429) return { error: "Web search is rate limited. Wait a moment before searching again, or answer without it." };
+      return { error: `The search service returned ${response.status}.` };
+    }
+
+    let body: { results?: { title?: string; url?: string; content?: string; published_date?: string }[] };
+    try {
+      body = (await response.json()) as typeof body;
+    } catch {
+      return { error: "The search service sent back something unreadable." };
+    }
+
+    const results = (body.results ?? [])
+      .filter((result) => typeof result.url === "string")
+      .map((result) => ({
+        title: result.title ?? "",
+        url: result.url as string,
+        extract: (result.content ?? "").slice(0, MAX_EXTRACT_CHARS),
+        ...(result.published_date ? { published: result.published_date } : {}),
+      }));
+
+    return { output: { query, results, ...(results.length === 0 ? { note: "No results. Try different words." } : {}) } };
+  },
 };
 
 /**

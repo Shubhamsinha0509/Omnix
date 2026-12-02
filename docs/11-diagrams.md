@@ -39,7 +39,8 @@ flowchart TB
 
     subgraph outside["Outside services"]
         direction LR
-        openrouter["OpenRouter<br/>model + web search"]
+        openrouter["Groq (or OpenRouter)<br/>model"]
+        tavily["Tavily<br/>web search"]
         e2b["E2B<br/>one VM per agent"]
         google["Google<br/>sign-in + Gmail"]
         github["GitHub<br/>sign-in"]
@@ -54,7 +55,7 @@ flowchart TB
     runner --> db
     runner --> openrouter
     runner --> tools
-    tools --> e2b & google & mcp
+    tools --> e2b & google & mcp & tavily
     auth --> google & github
     conn --> google & mcp
     approve -. "approval/decided" .-> inngest
@@ -229,7 +230,7 @@ sequenceDiagram
     participant C as Chat route
     participant R as Runner
     participant DB as Postgres
-    participant M as OpenRouter
+    participant M as Groq (model)
     participant T as Tool
     participant A as Approval route
 
@@ -273,7 +274,7 @@ is its own request, so no request deadline applies.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant S as Scheduler (cron, every minute)
+    participant S as Scheduler (cron, every 5 minutes)
     participant I as Inngest
     participant W as runTask
     participant R as Runner
@@ -387,7 +388,7 @@ the rest run on a timer.
 
 ```mermaid
 flowchart LR
-    cron1(["every minute"]) --> sched["taskScheduler<br/>claim due tasks"] -- "agent/task.run" --> run["runTask<br/>section 4"]
+    cron1(["every 5 minutes"]) --> sched["taskScheduler<br/>claim due tasks"] -- "agent/task.run" --> run["runTask<br/>section 4"]
     cron2(["every 10 min"]) --> stale["staleRunSweep<br/>close runs whose worker is gone,<br/>stop VMs past the cap"]
     cron3(["hourly, :20"]) --> mcp["mcpToolSweep<br/>refresh MCP tool lists,<br/>purge abandoned consents"]
     cron4(["daily, 04:10"]) --> ret["retentionSweep (D43)<br/>forget old step payloads,<br/>notifications, shared files,<br/>rate-limit counters"]

@@ -17,8 +17,8 @@ import { isNativeTool, type ResolvedTool } from "@/lib/tools";
  * run from the VM's files or from the chat history, so "has it read email *in this run*"
  * isn't a safe line. An agent with no account access (a job searcher) is untouched.
  *
- * Not covered: `web.search` runs at OpenRouter's search provider, whose logs an attacker
- * can't read; and writes to connected accounts already ask (D29).
+ * Not covered: `web.search` sends its query to Tavily (D63), whose logs an attacker can't
+ * read; and writes to connected accounts already ask (D29).
  */
 
 /** Tools that can send data to an address the model chose. */

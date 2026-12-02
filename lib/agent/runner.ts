@@ -2,7 +2,7 @@ import { APIError } from "openai";
 import type { ChatCompletionMessageParam, ChatCompletionTool } from "openai/resources/chat/completions";
 
 import type { Agent, User } from "@/db";
-import { CHAT_MODEL, buildSystemPrompt, getModelClient } from "@/lib/ai";
+import { CHAT_MODEL, buildSystemPrompt, getModelClient, requestTokenBudget } from "@/lib/ai";
 import { ConnectionError, openConnection } from "@/lib/integrations/access";
 import {
   buildModelTools,
@@ -31,6 +31,7 @@ import {
   startRun,
 } from "./runs";
 import { egressCheck, hasPrivateAccess, userUrls } from "./egress";
+import { fitToBudget, flattenToolHistory } from "./context-budget";
 
 /**
  * Guard rails. Every run is bounded: a model that keeps calling tools, a tool that
@@ -389,21 +390,48 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
     emit({ t: "text", v: text });
   };
 
+  /**
+   * One model call. The request is fitted to the provider's size limit first (D64): only
+   * the copy sent changes, never `messages` itself. What was cut is noted on the turn.
+   */
+  async function call(tools: AnyTool[], final: boolean) {
+    // The last turn this run gets is sent without tools, so the model answers with what it
+    // has rather than asking for one more search and leaving the user with nothing (D64).
+    // Not `tool_choice: "none"`: Groq refuses the whole request when the model tries anyway.
+    const modelTools = final ? [] : buildModelTools(tools);
+    const fitted = fitToBudget(messages, requestTokenBudget(), JSON.stringify(modelTools).length);
+    const sent = final
+      ? [...flattenToolHistory(fitted.messages), { role: "system" as const, content: LAST_TURN }]
+      : fitted.messages;
+    const turn = await streamTurn({ messages: sent, modelTools, signal, onText });
+    const context =
+      fitted.shortened || fitted.dropped
+        ? { estimatedTokens: fitted.before, sentTokens: fitted.after, shortened: fitted.shortened, dropped: fitted.dropped }
+        : undefined;
+    return { ...turn, context };
+  }
+
   /** One model turn, falling back to no native tools if they aren't allowed. */
-  async function turnWithFallback() {
+  async function turnWithFallback(final: boolean) {
     // Server-side searches share the run's tool budget, so stop offering them once it's spent.
     const budgetLeft = toolCalls < LIMITS.maxToolCalls;
     const chosen = nativeToolsBlocked || nativeToolsOffForRun || !budgetLeft ? executableOnly : allTools;
     try {
-      return await streamTurn({ messages, modelTools: buildModelTools(chosen), signal, onText });
+      return await call(chosen, final);
     } catch (error) {
+      // A model can call a tool even when none is offered (gpt-oss on Groq reaches for its
+      // built-in browser), and the provider refuses the whole request. On the last turn that
+      // just means no closing answer: the run stops at its limit, as it would have anyway.
+      if (final && /tool choice is none|tool_use_failed|failed to call a function/i.test(String((error as Error)?.message))) {
+        return { ...EMPTY_TURN, lastTurnRefused: true as const };
+      }
       const kind = refusalKind(error);
       if (!chosen.some(isNativeTool) || !kind) throw error;
       nativeToolsOffForRun = true;
       // The refusal may not be about search at all — a rate-limited model looks the same.
       // Only once the turn works without search do we know search was the problem; if the
       // retry fails too, its error is the real one and goes to the user instead.
-      const turn = await streamTurn({ messages, modelTools: buildModelTools(executableOnly), signal, onText });
+      const turn = await call(executableOnly, final);
       if (kind === "capability") nativeToolsBlocked = true;
       await log("error", "web.search", {
         reason: kind === "capability" ? "server_tool_unavailable" : "server_tool_rate_limited",
@@ -444,8 +472,11 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
        * what it said. They go together because a retry must not write the step twice,
        * and because everything the loop does next is decided from this result alone.
        */
+      // The last turn: the last iteration, or too little time left to run another tool.
+      const final = iteration === options.maxIterations || timeLeft() < LIMITS.minToolTimeMs;
+
       const turn = await durability.step(`model-${iteration}`, async () => {
-        const result = await turnWithFallback();
+        const result = await turnWithFallback(final);
 
         await log("model", null, {
           iteration,
@@ -453,6 +484,8 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
           calls: result.calls.map((call) => ({ name: call.name, args: argsForLog(call.args) })),
           citations: result.citations,
           finishReason: result.finishReason,
+          // Set when the request was cut to fit the provider's limit (D64).
+          ...(result.context ? { context: result.context } : {}),
         });
 
         // Search runs inside OpenRouter, so we learn about it from the citations and the
@@ -472,6 +505,21 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
       // Nothing streamed if the turn came back from memory, so take its words from here.
       if (durability.memoised) reply += turn.text;
       if (turn.searchRan) reportSearch(turn.citations, allTools, emit);
+
+      // The closing turn was refused: stop at the limit that made it the last one.
+      if ("lastTurnRefused" in turn) {
+        if (iteration === options.maxIterations) {
+          await durability.step("limit-iterations", () =>
+            log("error", null, { reason: "max_iterations", limit: options.maxIterations }),
+          );
+          note(`I stopped after ${options.maxIterations} steps without finishing. Try asking in smaller pieces.`);
+        } else {
+          await durability.step(`limit-time-${iteration}`, () => log("error", null, { reason: "time_limit" }));
+          note(outOfTime);
+          timedOut = true;
+        }
+        break;
+      }
 
       messages.push(turn.assistantMessage);
 
@@ -688,6 +736,25 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
   }
 }
 
+/** A last turn the provider refused: nothing said, nothing called (D64). */
+const EMPTY_TURN = {
+  assistantMessage: { role: "assistant", content: "" } as ChatCompletionMessageParam,
+  calls: [] as StreamedCall[],
+  citations: [] as Citation[],
+  searchRan: false,
+  serverToolCalls: 0,
+  text: "",
+  finishReason: undefined as string | undefined,
+  inputTokens: 0,
+  outputTokens: 0,
+  context: undefined,
+};
+
+/** Added to the last turn's request (D64); never stored. */
+const LAST_TURN =
+  "This is your last step in this run: you can't use tools any more. Answer the user now with what you have found, " +
+  "cite your sources, and say plainly what you couldn't confirm.";
+
 /** A tool call the model asked for, reassembled from the stream. */
 type StreamedCall = { id: string; name: string; args: string };
 
@@ -754,13 +821,15 @@ async function streamTurn(args: {
     }
 
     if (choice?.finish_reason) finishReason = choice.finish_reason;
-    if (chunk.usage) {
-      inputTokens = chunk.usage.prompt_tokens ?? inputTokens;
-      outputTokens = chunk.usage.completion_tokens ?? outputTokens;
+    // Groq reports a streamed response's usage under `x_groq`; everyone else in `usage`.
+    const usage = chunk.usage ?? chunk.x_groq?.usage;
+    if (usage) {
+      inputTokens = usage.prompt_tokens ?? inputTokens;
+      outputTokens = usage.completion_tokens ?? outputTokens;
       serverToolCalls = Math.max(
         serverToolCalls,
-        chunk.usage.server_tool_use_details?.tool_calls_executed ?? 0,
-        chunk.usage.server_tool_use?.web_search_requests ?? 0,
+        usage.server_tool_use_details?.tool_calls_executed ?? 0,
+        usage.server_tool_use?.web_search_requests ?? 0,
       );
     }
   }
@@ -795,11 +864,20 @@ async function streamTurn(args: {
   };
 }
 
+type StreamUsage = {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  server_tool_use_details?: { tool_calls_requested?: number; tool_calls_executed?: number };
+  /** Search count as some OpenRouter responses report it; read as well, never relied on alone. */
+  server_tool_use?: { web_search_requests?: number };
+};
+
 /**
  * The parts of a streamed chunk we read. The SDK's own chunk type doesn't carry
- * OpenRouter's `annotations` or `server_tool_use_details`, so this describes both.
+ * OpenRouter's `annotations` and `server_tool_use_details`, or Groq's `x_groq`.
  */
 type StreamChunk = {
+  x_groq?: { usage?: StreamUsage | null } | null;
   choices?: {
     delta?: {
       content?: string | null;
@@ -812,13 +890,7 @@ type StreamChunk = {
     };
     finish_reason?: string | null;
   }[];
-  usage?: {
-    prompt_tokens?: number;
-    completion_tokens?: number;
-    server_tool_use_details?: { tool_calls_requested?: number; tool_calls_executed?: number };
-    /** Search count as some OpenRouter responses report it; read as well, never relied on alone. */
-    server_tool_use?: { web_search_requests?: number };
-  } | null;
+  usage?: StreamUsage | null;
 };
 
 /**
@@ -1254,7 +1326,7 @@ function describeArgs(tool: ToolDefinition, toolArgs: Record<string, unknown>) {
       return undefined;
     }
   }
-  if (tool.key === "gmail.search" && typeof toolArgs.query === "string") {
+  if ((tool.key === "gmail.search" || tool.key === "web.search") && typeof toolArgs.query === "string") {
     return toolArgs.query.slice(0, 60);
   }
   if ((tool.key === "gmail.send" || tool.key === "gmail.create_draft") && Array.isArray(toolArgs.to)) {
