@@ -62,7 +62,7 @@ Rule of thumb: anything that might take longer than ~60 seconds, or needs to sur
 
 ## Request flow: scheduled task (today)
 
-1. `task-scheduler` (an Inngest cron, every minute) asks the database for enabled tasks
+1. `task-scheduler` (an Inngest cron, every 5 minutes, D62) asks the database for enabled tasks
    whose `next_run_at` has passed, **claims** each one with a conditional `UPDATE` that
    moves its clock forward, and sends one `agent/task.run` event per claim. The event's id
    is the task plus its due time, so the same due time can never run twice (D40).
