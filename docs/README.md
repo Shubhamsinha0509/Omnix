@@ -210,7 +210,7 @@ Three functions are served (`lib/inngest/functions.ts`):
 
 | Function | Trigger | What it does |
 |---|---|---|
-| `task-scheduler` | cron, every minute | Claims tasks whose `next_run_at` has passed and fans out one event each (D40) |
+| `task-scheduler` | cron, every 5 minutes (D62) | Claims tasks whose `next_run_at` has passed and fans out one event each (D40) |
 | `agent-task-run` | `agent/task.run` | Runs one task: the agent, each step durable, then delivery (D41) |
 | `retention-sweep` | cron, 04:10 UTC | Empties run-step payloads older than 30 days (D43) |
 

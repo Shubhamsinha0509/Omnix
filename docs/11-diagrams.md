@@ -273,7 +273,7 @@ is its own request, so no request deadline applies.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant S as Scheduler (cron, every minute)
+    participant S as Scheduler (cron, every 5 minutes)
     participant I as Inngest
     participant W as runTask
     participant R as Runner
@@ -387,7 +387,7 @@ the rest run on a timer.
 
 ```mermaid
 flowchart LR
-    cron1(["every minute"]) --> sched["taskScheduler<br/>claim due tasks"] -- "agent/task.run" --> run["runTask<br/>section 4"]
+    cron1(["every 5 minutes"]) --> sched["taskScheduler<br/>claim due tasks"] -- "agent/task.run" --> run["runTask<br/>section 4"]
     cron2(["every 10 min"]) --> stale["staleRunSweep<br/>close runs whose worker is gone,<br/>stop VMs past the cap"]
     cron3(["hourly, :20"]) --> mcp["mcpToolSweep<br/>refresh MCP tool lists,<br/>purge abandoned consents"]
     cron4(["daily, 04:10"]) --> ret["retentionSweep (D43)<br/>forget old step payloads,<br/>notifications, shared files,<br/>rate-limit counters"]

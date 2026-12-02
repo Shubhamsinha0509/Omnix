@@ -54,12 +54,19 @@ async function decisionFromRow(userId: number, approvalId: string) {
 }
 
 /**
- * The clock. Once a minute it asks the database which tasks are due, claims each one and
- * sends an event per claim.
+ * The clock. Every 5 minutes it asks the database which tasks are due, claims each one
+ * and sends an event per claim.
  *
  * The cron is fixed and the schedules are not: a user's "every weekday at 9:00" lives in
  * a row, in their timezone, and Inngest's own cron can't read that (decision D40). The
  * due arithmetic is in `lib/schedule/cron.ts`, the claim in `lib/tasks.ts`.
+ *
+ * Why 5 and not 1 (D62): each tick is at least one Inngest execution, and a tick a minute
+ * is about 43,000 a month — most of the free plan's 50,000 before any task has run. Every
+ * 5 minutes is about 8,600. Times on a multiple of 5 minutes (9:00, 9:15) run on time, any
+ * other minute up to 4 minutes late. Two runs of one task less than 5 minutes apart
+ * (`1,2 * * * *`) become one, as the claim computes the next time from now; the form's
+ * schedules are 15 minutes apart or more. "Run now" is an event, not a tick: unaffected.
  */
 export const taskScheduler = inngest.createFunction(
   {
@@ -70,7 +77,7 @@ export const taskScheduler = inngest.createFunction(
     concurrency: 1,
     retries: 1,
   },
-  { cron: "* * * * *" },
+  { cron: "*/5 * * * *" },
   async ({ step }) => {
     const claimed = await step.run("claim-due-tasks", async () =>
       (await claimDueTasks()).map((task) => ({ id: task.id, dueAt: task.dueAt.toISOString() })),

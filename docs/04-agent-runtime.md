@@ -143,7 +143,7 @@ If the provider refuses a server tool, the run doesn't die with it: see D25.
 |---|---|---|
 | **Chat** | User message → API route → `runAgent` (streamed) | built |
 | **Manual "Run now"** | Button → `agent/task.run` event → the same Inngest function a schedule uses | built |
-| **Schedule** | One Inngest cron checks for due tasks every minute and fans out `agent/task.run` events; the per-task cron is read in the user's timezone from `tasks` (D40) | built |
+| **Schedule** | One Inngest cron checks for due tasks every 5 minutes (D62) and fans out `agent/task.run` events; the per-task cron is read in the user's timezone from `tasks` (D40) | built |
 | **Event** | Webhooks / push notifications (Gmail push via Pub/Sub, Slack Events API) → Inngest event → matching tasks | 5 |
 
 Background runs use Inngest so each model call and tool call is a separate `step.run()` — if step 5 fails, Inngest retries step 5, not the whole run, and steps whose completion Inngest has already recorded are not run again.

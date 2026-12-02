@@ -7,8 +7,8 @@
  *
  * Why not Inngest's own cron? Inngest supports `TZ=Europe/London 0 9 * * *`, but the
  * schedule is part of the function definition, and ours belongs to a row a user edits.
- * So one Inngest cron ticks every minute and fans out the tasks that are due (D40), and
- * the arithmetic happens here.
+ * So one Inngest cron ticks every 5 minutes and fans out the tasks that are due (D40, D62),
+ * and the arithmetic happens here.
  *
  * Everything is computed from the user's wall clock, not the server's: "every weekday at
  * 9:00" means 9:00 where they are, in winter and in summer. The conversion back to an
