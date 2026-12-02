@@ -37,9 +37,14 @@ the run finishes with whatever it has:
 - **Tool calls:** calls past the limit get an error result the model can read, the limit
   is logged, and the user gets a note. `web.search` is an ordinary tool call (D63), so each
   search counts like any other.
-- **Iterations:** if the fifteenth turn asks for tools, those tools run, then the runner
-  logs the limit and shows the user a note **without calling the model again** — so the
-  model never sees those last results.
+- **Iterations:** the last turn (the fifteenth, or the one with too little time left for a
+  tool) is sent **without tools**, with the tool history rewritten as text and a note to answer
+  now, so the user gets an answer from what was found (D64). If the provider refuses that turn
+  anyway, the run stops with the limit note.
+- **Request size:** before each model call the request is fitted to the provider's budget
+  (`lib/agent/context-budget.ts`, D64; Groq free tier: 5,000 tokens): already-read tool results
+  are cut to an excerpt, then unread ones share what is left, then the oldest chat exchanges go.
+  Only the copy sent changes; the run log and the stored chat keep everything.
 - **Timeouts and output size:** the tool's result says what happened (stopped, or
   trimmed) and the model carries on.
 

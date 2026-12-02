@@ -134,6 +134,46 @@ async function main() {
   check("a background run's error (status in the message) maps the same", friendlyModelError({ message: "401 Unauthorized" }, true, groq) === MODEL_SETUP_MESSAGE);
   console.error = realError;
 
+  console.log("\n== Request size budget (D64)");
+  const { requestTokenBudget } = ai;
+  const { fitToBudget } = await import("@/lib/agent/context-budget");
+  check("Groq: 5,000 tokens", requestTokenBudget({ GROQ_API_KEY: "k" }) === 5_000);
+  check("OpenRouter: no limit", requestTokenBudget({ OPENROUTER_API_KEY: "k" }) === null);
+  check("AI_REQUEST_TOKENS overrides", requestTokenBudget({ GROQ_API_KEY: "k", AI_REQUEST_TOKENS: "30000" }) === 30_000);
+  check("…but not with nonsense", requestTokenBudget({ GROQ_API_KEY: "k", AI_REQUEST_TOKENS: "lots" }) === 5_000);
+
+  type Msg = import("openai/resources/chat/completions").ChatCompletionMessageParam;
+  const big = (n: number) => "x".repeat(n);
+  const callMsg = (id: string): Msg => ({ role: "assistant", tool_calls: [{ id, type: "function", function: { name: "web_fetch", arguments: "{}" } }] });
+  const toolMsg = (id: string, n: number): Msg => ({ role: "tool", tool_call_id: id, content: big(n) });
+  const length = (message: Msg) => String(message.content ?? "").length;
+  const convo: Msg[] = [
+    { role: "system", content: "sys" },
+    { role: "user", content: "old question" },
+    { role: "assistant", content: "old answer" },
+    { role: "user", content: "new question" },
+    callMsg("a"),
+    toolMsg("a", 9_000),
+    callMsg("b"),
+    toolMsg("b", 9_000),
+  ];
+  check("no budget: untouched", fitToBudget(convo, null).messages === convo);
+  check("under budget: untouched", fitToBudget(convo, 100_000).messages === convo);
+  const fit = fitToBudget(convo, 4_000);
+  check("over budget: fits", fit.after <= 4_000 && fit.before > 4_000, { before: fit.before, after: fit.after });
+  check("the already-read result is cut to an excerpt", length(fit.messages[5]) < 700 && String(fit.messages[5].content).includes("already read"));
+  check("the unread result keeps most of itself", length(fit.messages[7]) > 5_000, length(fit.messages[7]));
+  check("the stored conversation is not changed", length(convo[5]) === 9_000);
+  check("…and the chat history survives when cutting was enough", fit.dropped === 0 && fit.messages.length === convo.length);
+  const tight = fitToBudget(convo, 600);
+  check("very tight: old exchanges dropped, system and the current question kept", tight.dropped === 2 && tight.messages[0].role === "system" && tight.messages[1].content === "new question", tight.messages.map((m) => m.role));
+  check("…and every tool call still has its result", tight.messages.filter((m) => m.role === "tool").length === 2);
+
+  const { flattenToolHistory } = await import("@/lib/agent/context-budget");
+  const flat = flattenToolHistory(convo);
+  check("last turn: no tool calls or tool messages left", flat.every((m) => m.role !== "tool" && !("tool_calls" in m && m.tool_calls)), flat.map((m) => m.role));
+  check("…the results kept as text, named by tool", String(flat[5].content).startsWith("[Result of web_fetch]"));
+
   console.log("\n== Web search (D63)");
   const { webSearch } = await import("@/lib/tools/web");
   const savedKey = process.env.TAVILY_API_KEY;
