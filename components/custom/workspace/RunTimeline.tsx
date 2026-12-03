@@ -78,6 +78,20 @@ export function buildRunRows(
         });
         break;
       }
+      case "check": {
+        // The number check (D67): green when every number was found, red with the ones that weren't.
+        const unchecked = Array.isArray(payload.unchecked) ? (payload.unchecked as string[]) : [];
+        rows.push({
+          key: step.id,
+          label: unchecked.length
+            ? `Number check: ${unchecked.join(", ")} not found in the code's output`
+            : `Number check: all ${Number(payload.checked) || ""} numbers came from the code's output`.replace("  ", " "),
+          state: unchecked.length ? "failed" : "done",
+          at: step.createdAt,
+          steps: [step],
+        });
+        break;
+      }
       default:
         rows.push({
           key: step.id,

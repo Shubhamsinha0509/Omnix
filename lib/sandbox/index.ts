@@ -262,6 +262,9 @@ export async function startSandbox(userId: number, agentId: string): Promise<San
       network: { allowPublicTraffic: true },
     });
 
+    // New or resumed: a VM made before D67, or whose install failed, gets it now.
+    await prepareVm(vm);
+
     const saved = await save(userId, agentId, {
       status: "running",
       providerId: vm.sandboxId,
@@ -280,6 +283,49 @@ export async function startSandbox(userId: number, agentId: string): Promise<San
     });
     return { error: saved?.error ?? "The VM didn't start." };
   }
+}
+
+/**
+ * The Python packages data work needs, installed once per VM (D67). The E2B desktop image
+ * has none of them; an agent installing them itself spent ~50 s, two extra model turns, and
+ * hit pip errors from trying to replace the system's own packages (hence `--user`).
+ */
+const PACKAGES = ["pandas", "matplotlib", "requests"];
+
+/** Where the install says it is running and when it has finished, in the VM. */
+export const SETUP_MARKERS = { running: "/home/user/.omnix/setup.running", done: "/home/user/.omnix/setup.done" };
+
+/**
+ * Starts the one-time install in the background, so starting the VM doesn't wait for it.
+ * A VM that already has it (the done marker) does nothing. `sandbox.run_code` waits for an
+ * install still in progress (`waitForSetup`). Never fails the start: at worst the agent
+ * installs what it needs itself, as it did before.
+ */
+async function prepareVm(vm: Sandbox) {
+  const { running, done } = SETUP_MARKERS;
+  const script = [
+    `[ -f ${done} ] && exit 0`,
+    "mkdir -p /home/user/.omnix",
+    `touch ${running}`,
+    // Marked done only if it worked, so a failed install is tried again at the next start;
+    // either way the running marker goes, which is what ends a wait. The log says why.
+    `pip install --user --quiet --disable-pip-version-check ${PACKAGES.join(" ")} > /home/user/.omnix/setup.log 2>&1 && touch ${done}`,
+    `rm -f ${running}`,
+  ].join("; ");
+  try {
+    await vm.commands.run(`bash -c '${script}'`, { background: true, timeoutMs: 0 });
+  } catch (error) {
+    console.error("Couldn't start the VM's package install:", error);
+  }
+}
+
+/**
+ * Shell to put before a program: waits (at most `seconds`) for the one-time install if it
+ * is still running, and does nothing otherwise.
+ */
+export function waitForSetup(seconds: number) {
+  const { running, done } = SETUP_MARKERS;
+  return `for i in $(seq 1 ${seconds * 2}); do { [ -f ${done} ] || [ ! -f ${running} ]; } && break; sleep 0.5; done`;
 }
 
 /** Pauses a running VM: its files and memory are kept, and it costs nothing while paused. */

@@ -223,7 +223,9 @@ export const runSteps = pgTable(
       .references(() => runs.id, { onDelete: "cascade" }),
     seq: integer("seq").notNull(),
     type: text("type", {
-      enum: ["model", "tool_call", "tool_result", "approval", "error"],
+      // "check": the number check after a run that ran code (D67). Text, not a Postgres
+      // enum, so a new kind needs no migration.
+      enum: ["model", "tool_call", "tool_result", "approval", "error", "check"],
     }).notNull(),
     // Tool key for tool steps, e.g. "web.fetch"; null for model steps.
     tool: text("tool"),

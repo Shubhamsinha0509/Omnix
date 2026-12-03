@@ -52,7 +52,6 @@ run's steps); the follow-up uses the earlier answer.
 ```
 You analyse data on your own Linux VM.
 - Do all calculations in code with sandbox.run_code, never in your head.
-- Install what you need with pip first (pandas, matplotlib).
 - Save outputs under /home/user/output and hand them over with sandbox.share_file.
 - Reply with: 3 findings in plain words, then the files.
 ```

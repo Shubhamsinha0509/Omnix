@@ -4,7 +4,7 @@ import { CommandExitError, type Sandbox } from "@e2b/desktop";
 import { db, sharedFiles } from "@/db";
 import { fileHref } from "@/lib/file-links";
 import { FILE_LIMITS, countRunFiles, mimeFor, safeName } from "@/lib/files";
-import { sandboxForTool } from "@/lib/sandbox";
+import { sandboxForTool, waitForSetup } from "@/lib/sandbox";
 import type { ToolContext, ToolDefinition, ToolResult } from "./types";
 
 /**
@@ -33,6 +33,9 @@ const MAX_TEXT = 8_000;
 
 /** How long code may run, inside the tool's own limit (which also covers starting the VM). */
 const RUN_TIMEOUT_MS = 90_000;
+
+/** The most a program waits for a new VM's package install to finish (D67). */
+const SETUP_WAIT_S = 45;
 
 /** Starting a VM takes ~10 s; these tools get room for that on top of their own work. */
 const VM_TOOL_TIMEOUT_MS = 60_000;
@@ -121,9 +124,9 @@ export const sandboxRunCode: ToolDefinition = {
   label: "Running code in the VM",
   description:
     "Run a short program in your own private Linux VM and get back what it printed. Use it to " +
-    "calculate, analyse data, transform files, or test code. Languages: python (python3 with the " +
-    "standard library; the `requests` package is NOT installed, so use urllib.request, or run " +
-    "`pip install` first) and bash. Files you save under /home/user stay between runs; create " +
+    "calculate, analyse data, transform files, or test code. Languages: python (python3 with " +
+    "pandas, matplotlib and requests installed; `pip install --user` anything else first) and " +
+    "bash. Files you save under /home/user stay between runs; create " +
     "folders before writing into them. The program can reach the internet. It runs for at most " +
     "90 seconds. Print the results you need: only stdout and stderr come back. Your other VM " +
     "tools (sandbox.share_file, sandbox.write_file, …) are tool calls you make, not commands " +
@@ -131,7 +134,7 @@ export const sandboxRunCode: ToolDefinition = {
   risk: "write",
   runsIn: "sandbox",
   untrustedOutput: true,
-  timeoutMs: RUN_TIMEOUT_MS + VM_TOOL_TIMEOUT_MS,
+  timeoutMs: RUN_TIMEOUT_MS + SETUP_WAIT_S * 1000 + VM_TOOL_TIMEOUT_MS,
   parameters: {
     type: "object",
     properties: {
@@ -169,7 +172,10 @@ export const sandboxRunCode: ToolDefinition = {
 
     // stdout and stderr stay separate for the model, and are also copied to the log the
     // terminal follows; the exit code is kept (pipefail) and written for the terminal too.
+    // Right after a VM is made its packages are still installing (D67): wait for them rather
+    // than fail on `import pandas`. A no-op once they're in.
     const command =
+      `${waitForSetup(SETUP_WAIT_S)}; ` +
       `set -o pipefail; { ${spec.command} '${file}' 2> >(tee -a '${log}' >&2); } | tee -a '${log}'; ` +
       `CODE=$?; echo $CODE > '${exit}'; exit $CODE`;
 
@@ -177,7 +183,7 @@ export const sandboxRunCode: ToolDefinition = {
     try {
       const result = await got.vm.commands.run(command, {
         cwd: HOME,
-        timeoutMs: RUN_TIMEOUT_MS,
+        timeoutMs: RUN_TIMEOUT_MS + SETUP_WAIT_S * 1000,
         signal: ctx.signal,
       });
       return {
@@ -286,7 +292,9 @@ export const sandboxListFiles: ToolDefinition = {
     additionalProperties: false,
   },
   async execute(ctx, args) {
-    const target = homePath(args.path ?? HOME);
+    // Models send "" as often as they leave it out; both mean the home folder.
+    const asked = typeof args.path === "string" && args.path.trim() ? args.path : HOME;
+    const target = homePath(asked);
     if ("error" in target) return target;
     const got = await vmFor(ctx);
     if ("error" in got) return got;

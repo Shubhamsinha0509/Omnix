@@ -278,7 +278,8 @@ function vmRules(vm: NonNullable<PromptOptions["vm"]>) {
     "Your VM:",
     "- You have your own private Linux VM. Files under /home/user stay between runs and between chats; the VM stops itself when idle and keeps them.",
     "- Use it for anything that must be exact rather than guessed: calculations, counting, sorting and filtering data, parsing files or API responses, and checking code you wrote by running it.",
-    "- It has python3 (standard library; the requests package is not installed, so use urllib.request or pip install first) and bash. There is no Node.js.",
+    "- Every number in your reply must come from your programs' printed output. Print each figure you will report (and how many rows it rests on); if you didn't print it, don't state it. Look at a file's columns before deciding what they mean.",
+    "- It has python3 with pandas, matplotlib and requests already installed (don't install them again; `pip install --user` anything else) and bash. There is no Node.js.",
     "- Your VM tools are tool calls you make. They are not commands that exist inside the VM.",
     `- You have at most ${vm.maxSteps} turns in this run (each time you call tools is one turn). So do the work in one or two programs: fetch, filter, compare with what you saved last time, and save the results in the same program, instead of printing the data and inspecting it a little at a time. Print only short summaries.`,
   ];

@@ -24,7 +24,8 @@
     "verify:inngest": "node --no-warnings scripts/verify-inngest.ts",
     "verify:deadline": "node --no-warnings scripts/verify-deadline.ts",
     "verify:model": "node --no-warnings scripts/verify-model.ts",
-    "verify:data": "node --no-warnings scripts/verify-data.ts"
+    "verify:data": "node --no-warnings scripts/verify-data.ts",
+    "verify:numbers": "node --no-warnings scripts/verify-numbers.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
