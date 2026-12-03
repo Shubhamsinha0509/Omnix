@@ -174,6 +174,10 @@ function reasonInWords(reason: string) {
       return "The run hit its tool-call limit and stopped.";
     case "max_iterations":
       return "The run hit its step limit and stopped.";
+    case "web_lookups":
+      return "The agent used its web lookups for this message, then couldn't write an answer.";
+    case "invalid_tool_call":
+      return "The model asked for a tool it doesn't have, so that step was tried again.";
     case "approval_expired":
       return "Nobody answered the approval in time, so the action wasn't carried out.";
     case "tool_unavailable":

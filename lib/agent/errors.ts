@@ -37,7 +37,7 @@ export function friendlyModelError(
 
   // Groq checks the tool call the model wrote and refuses one it can't parse. The model
   // slipped, not the setup: another try usually works.
-  if (/tool_use_failed|failed to call a function/i.test(message)) {
+  if (/tool_use_failed|failed to call a function|tool call validation failed|not in request\.tools|tool choice is none/i.test(message)) {
     return pick(
       `${model} wrote a tool call ${name} couldn't read. Try again; if it keeps happening, try another model in AI_MODEL (${modelsUrl}).`,
       "The AI tripped over its own tool call. Please try again.",

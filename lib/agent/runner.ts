@@ -2,7 +2,14 @@ import { APIError } from "openai";
 import type { ChatCompletionMessageParam, ChatCompletionTool } from "openai/resources/chat/completions";
 
 import type { Agent, User } from "@/db";
-import { CHAT_MODEL, buildSystemPrompt, getModelClient, requestTokenBudget } from "@/lib/ai";
+import {
+  CHAT_MODEL,
+  buildSystemPrompt,
+  chatWebLookupLimit,
+  getModelClient,
+  reasoningEffort,
+  requestTokenBudget,
+} from "@/lib/ai";
 import { ConnectionError, openConnection } from "@/lib/integrations/access";
 import {
   buildModelTools,
@@ -215,6 +222,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunOutcome> {
     log: stepLogger(started.runId, 0, durability.memoised),
     spent: { iteration: 0, toolCalls: 0, inputTokens: 0, outputTokens: 0 },
     maxIterations,
+    webLookups: trigger === "chat" ? chatWebLookupLimit() : null,
     deadlineAt: options.deadlineAt,
   });
 }
@@ -279,6 +287,7 @@ export async function resumeAgent(options: ResumeAgentOptions): Promise<ResumeRe
     else if (decision === "rejected") emit({ t: "note", v: "Declined, and nothing was done." });
 
     const status = result.ok ? "succeeded" : result.status;
+    await log.flush();
     await finishRun({ runId, status });
     return { ok: true, outcome: { runId, reply: "", status } };
   }
@@ -306,6 +315,7 @@ export async function resumeAgent(options: ResumeAgentOptions): Promise<ResumeRe
       },
       // Only chat turns resume here; background runs wait in place instead.
       maxIterations: LIMITS.maxIterations,
+      webLookups: chatWebLookupLimit(),
       deadlineAt: options.deadlineAt,
     }),
   };
@@ -328,6 +338,8 @@ type DriveOptions = {
   spent: Spent;
   /** Model turns this run may take: `LIMITS.maxIterations`, or more for a background run. */
   maxIterations: number;
+  /** Web lookups a chat answer may make before answering, or null for no limit (D65). */
+  webLookups: number | null;
   /**
    * When the request running this turn will be killed by the host (epoch ms), for chat
    * turns. The turn stops cleanly before it instead of being cut off mid-step (D58).
@@ -377,6 +389,10 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
   /** Native tools dropped for this run only (e.g. after a rate limit). */
   let nativeToolsOffForRun = false;
 
+  /** Web lookups made so far, against the chat answer's limit, if it has one (D65). */
+  let webLookups = 0;
+  const lookupsSpent = () => options.webLookups != null && webLookups >= options.webLookups;
+
   /**
    * Text is added to the run's reply as it streams, not when the turn completes, so
    * words the user has already seen are still saved if the turn fails halfway.
@@ -400,10 +416,36 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
     // Not `tool_choice: "none"`: Groq refuses the whole request when the model tries anyway.
     const modelTools = final ? [] : buildModelTools(tools);
     const fitted = fitToBudget(messages, requestTokenBudget(), JSON.stringify(modelTools).length);
+    // Told up front, so it can plan: one search covering three products, not one each.
+    const left = options.webLookups == null ? null : options.webLookups - webLookups;
+    const spent =
+      left === null || !allTools.some((tool) => WEB_LOOKUP_TOOLS.has(tool.key))
+        ? []
+        : [{ role: "system" as const, content: left <= 0 ? LOOKUPS_SPENT : lookupsLeft(left) }];
     const sent = final
-      ? [...flattenToolHistory(fitted.messages), { role: "system" as const, content: LAST_TURN }]
-      : fitted.messages;
-    const turn = await streamTurn({ messages: sent, modelTools, signal, onText });
+      ? [...flattenToolHistory(fitted.messages), ...spent, { role: "system" as const, content: LAST_TURN }]
+      : [...fitted.messages, ...spent];
+
+    // A model can call a tool that doesn't exist (gpt-oss reaches for its built-in browser's
+    // `find`), and the provider refuses the whole turn. That is a slip, not a setup problem:
+    // try again, reminded of what it does have (D64). Only when nothing was shown yet, so a
+    // retry never repeats words the user has already seen.
+    let shown = false;
+    const watched = (text: string) => {
+      shown = true;
+      onText(text);
+    };
+    let turn: Awaited<ReturnType<typeof streamTurn>> | undefined;
+    for (let attempt = 0; !turn; attempt++) {
+      try {
+        const reminder =
+          attempt === 0 ? [] : [{ role: "system" as const, content: onlyTheseTools(modelTools) }];
+        turn = await streamTurn({ messages: [...sent, ...reminder], modelTools, signal, onText: watched });
+      } catch (error) {
+        if (attempt >= 2 || shown || signal.aborted || !isToolSlip(error)) throw error;
+        await log("error", null, { reason: "invalid_tool_call", attempt: attempt + 1, detail: String((error as Error)?.message).slice(0, 300) });
+      }
+    }
     const context =
       fitted.shortened || fitted.dropped
         ? { estimatedTokens: fitted.before, sentTokens: fitted.after, shortened: fitted.shortened, dropped: fitted.dropped }
@@ -415,14 +457,17 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
   async function turnWithFallback(final: boolean) {
     // Server-side searches share the run's tool budget, so stop offering them once it's spent.
     const budgetLeft = toolCalls < LIMITS.maxToolCalls;
-    const chosen = nativeToolsBlocked || nativeToolsOffForRun || !budgetLeft ? executableOnly : allTools;
+    let chosen = nativeToolsBlocked || nativeToolsOffForRun || !budgetLeft ? executableOnly : allTools;
+    // Web lookups used up (D65): the web tools go; if nothing is left, this turn is the answer.
+    if (lookupsSpent()) chosen = chosen.filter((tool) => !DONE_RESEARCHING.has(tool.key));
+    final = final || chosen.length === 0;
     try {
       return await call(chosen, final);
     } catch (error) {
       // A model can call a tool even when none is offered (gpt-oss on Groq reaches for its
       // built-in browser), and the provider refuses the whole request. On the last turn that
       // just means no closing answer: the run stops at its limit, as it would have anyway.
-      if (final && /tool choice is none|tool_use_failed|failed to call a function/i.test(String((error as Error)?.message))) {
+      if (final && isToolSlip(error)) {
         return { ...EMPTY_TURN, lastTurnRefused: true as const };
       }
       const kind = refusalKind(error);
@@ -513,6 +558,12 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
             log("error", null, { reason: "max_iterations", limit: options.maxIterations }),
           );
           note(`I stopped after ${options.maxIterations} steps without finishing. Try asking in smaller pieces.`);
+        } else if (timeLeft() >= LIMITS.minToolTimeMs) {
+          // Not the step or time limit, so the web lookups ran out (D65) and the answer failed.
+          await durability.step(`limit-lookups-${iteration}`, () =>
+            log("error", null, { reason: "web_lookups", limit: options.webLookups }),
+          );
+          note("I couldn't put an answer together from what I found. Please try again, or ask something narrower.");
         } else {
           await durability.step(`limit-time-${iteration}`, () => log("error", null, { reason: "time_limit" }));
           note(outOfTime);
@@ -547,7 +598,14 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
           messages.push(toolMessage(call.id, { error: "Out of time for this message; this wasn't run." }));
           continue;
         }
+        // Several lookups asked for in one turn can't go past the limit either (D65).
+        const lookup = WEB_LOOKUP_TOOLS.has(call.name.replace(/_/g, "."));
+        if (lookup && lookupsSpent()) {
+          messages.push(toolMessage(call.id, { error: "Not run: this message's web lookups are used up. Answer with what you have." }));
+          continue;
+        }
         toolCalls++;
+        if (lookup) webLookups++;
 
         // One tool call, one durable step. A tool that fails is retried on its own, and
         // one that has already run — an email that went out — is not run a second time.
@@ -597,7 +655,8 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
             runId,
             userId: user.id,
             conversationId: options.conversationId,
-            stepId: outcome.stepId,
+            // Points at the step, so it must be in the database first.
+            stepId: await log.saved(outcome.stepId),
             tool: outcome.toolKey,
             toolCallId: call.id,
             card: outcome.card,
@@ -704,6 +763,9 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
       }
     }
 
+    // Every step is in the database before the run is marked as anything (D65).
+    await log.flush();
+
     if (pausedForApproval) {
       await pauseRunForApproval(runId, inputTokens, outputTokens);
       return { runId, reply, status: "waiting_approval" };
@@ -723,6 +785,7 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
     return { runId, reply, status };
   } catch (error) {
     if (signal.aborted) {
+      await log.flush();
       await finishRun({ runId, status: "cancelled", inputTokens, outputTokens });
       return { runId, reply, status: "cancelled" };
     }
@@ -730,6 +793,7 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
     const message = friendlyModelError(error);
     console.error("Agent run failed:", error);
     await log("error", null, { message: (error as Error)?.message ?? String(error) });
+    await log.flush();
     await finishRun({ runId, status: "failed", error: message, inputTokens, outputTokens });
     note(reply ? "The reply was interrupted." : message);
     return { runId, reply, status: "failed", error: message };
@@ -750,7 +814,48 @@ const EMPTY_TURN = {
   context: undefined,
 };
 
+/**
+ * The provider refused a turn because the model called a tool wrongly: one it wasn't
+ * offered, or with arguments it couldn't parse. Groq's wordings (they arrive mid-stream,
+ * without a status code).
+ */
+export function isToolSlip(error: unknown) {
+  return /tool call validation failed|not in request\.tools|tool choice is none|tool_use_failed|failed to call a function/i.test(
+    String((error as Error)?.message ?? ""),
+  );
+}
+
+/** Sent with a retry after a tool slip; never stored. */
+function onlyTheseTools(modelTools: ModelTool[]) {
+  const names = modelTools.flatMap((tool) => ("function" in tool && tool.function ? [tool.function.name] : []));
+  return names.length > 0
+    ? `Your previous attempt called a tool that doesn't exist. The only tools you can call are: ${names.join(", ")}. There is no browser, find or open tool. Use one of these, or answer.`
+    : "Your previous attempt called a tool, but none are available now. Answer in plain text.";
+}
+
 /** Added to the last turn's request (D64); never stored. */
+/** Read once, like CHAT_MODEL: the setting doesn't change while the server runs. */
+const REASONING_EFFORT = reasoningEffort();
+
+/** The tools a chat answer's web-lookup limit counts (D65), by their keys. */
+const WEB_LOOKUP_TOOLS = new Set(["web.search", "web.fetch"]);
+/**
+ * What goes once the lookups are spent: the web tools, and the clock, which the system
+ * prompt already gives. Offered alone, gpt-oss keeps reaching for the web tools instead.
+ */
+const DONE_RESEARCHING = new Set([...WEB_LOOKUP_TOOLS, "time.now"]);
+
+function lookupsLeft(left: number) {
+  return (
+    `For this message you have ${left} web lookup${left === 1 ? "" : "s"} left (each web.search or web.fetch is one). ` +
+    "Plan them: one well-worded search can cover several things at once, and search extracts are often enough to answer."
+  );
+}
+
+const LOOKUPS_SPENT =
+  "You have used all the web lookups this message allows: no more searching or reading pages. Answer now from what " +
+  "you have found, cite your sources, and say plainly what you couldn't check. The user can ask you to look further.";
+
 const LAST_TURN =
   "This is your last step in this run: you can't use tools any more. Answer the user now with what you have found, " +
   "cite your sources, and say plainly what you couldn't confirm.";
@@ -782,6 +887,8 @@ async function streamTurn(args: {
       stream: true,
       // Usage only comes back in a streamed response if it's asked for.
       stream_options: { include_usage: true },
+      // How long a reasoning model thinks before answering (D65), when set for the model.
+      ...(REASONING_EFFORT ? { reasoning_effort: REASONING_EFFORT } : {}),
       // The cast carries OpenRouter's server tools, which the SDK's own union lacks.
       ...(args.modelTools.length > 0 ? { tools: args.modelTools as ChatCompletionTool[] } : {}),
     },
@@ -1359,11 +1466,16 @@ function safeHost(url: string) {
   }
 }
 
-type StepLogger = (
+type StepLogger = ((
   type: Parameters<typeof logStep>[0]["type"],
   tool: string | null,
   payload: Record<string, unknown>,
-) => Promise<string | null>;
+) => Promise<string | null>) & {
+  /** Waits for writes still in flight; before anything that reads them or ends the run. */
+  flush: () => Promise<void>;
+  /** The step's id once it is written, or null if writing it failed. */
+  saved: (id: string | null) => Promise<string | null>;
+};
 
 /**
  * Numbers the steps of a run so the timeline reads in order. A resumed run starts from
@@ -1376,14 +1488,40 @@ type StepLogger = (
  */
 function stepLogger(runId: string, startSeq: number, fromDb = false): StepLogger {
   let seq = startSeq;
-  return async function log(type, tool, payload) {
-    try {
-      const at = fromDb ? await nextSeq(runId) : seq++;
-      return await logStep({ runId, seq: at, type, tool, payload });
-    } catch (error) {
-      // A failed log must never fail the run the user is waiting on.
-      console.error("Failed to write run step:", error);
-      return null;
-    }
+  const pending = new Set<Promise<unknown>>();
+  const lost = new Set<string>();
+  // A failed log must never fail the run the user is waiting on.
+  const failed = (error: unknown) => {
+    console.error("Failed to write run step:", error);
+    return null;
   };
+
+  const log = async function log(type, tool, payload) {
+    if (fromDb) {
+      try {
+        return await logStep({ runId, seq: await nextSeq(runId), type, tool, payload });
+      } catch (error) {
+        return failed(error);
+      }
+    }
+    // A chat turn doesn't wait for the write: each one is a round trip to the database,
+    // about 0.6 s from here, several times per answer. The id is made here so a caller
+    // can still point at the step, and `seq` keeps the timeline in order (D65).
+    const id = crypto.randomUUID();
+    const write = logStep({ runId, seq: seq++, type, tool, payload, id }).catch((error) => {
+      lost.add(id);
+      return failed(error);
+    });
+    pending.add(write);
+    void write.finally(() => pending.delete(write));
+    return id;
+  } as StepLogger;
+  log.flush = async () => {
+    await Promise.all(pending);
+  };
+  log.saved = async (id) => {
+    await log.flush();
+    return id && !lost.has(id) ? id : null;
+  };
+  return log;
 }

@@ -667,12 +667,15 @@ export default function AgentChat({
                       {message.content ? (
                         <Markdown content={message.content} />
                       ) : (
+                        // Until the first words arrive, something always says it's working:
+                        // before any tool, and between a finished tool and the answer, which
+                        // otherwise looks stuck (the pill's own spinner covers a running tool).
                         message.pending &&
-                        !message.activity?.length &&
-                        !message.approval && (
+                        !message.approval &&
+                        !message.activity?.some((item) => item.status === "running") && (
                           <span className="inline-flex items-center gap-2 text-muted-foreground">
                             <Loader2 className="size-4 animate-spin" />
-                            Thinking…
+                            {message.activity?.length ? "Writing the answer…" : "Thinking…"}
                           </span>
                         )
                       )}

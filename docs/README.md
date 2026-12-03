@@ -63,9 +63,11 @@ what Omnix uses.
   [console.groq.com/settings/limits](https://console.groq.com/settings/limits). One agent answer
   that uses tools is several requests. Every free chat model allows **8,000 tokens a minute**, and a
   request bigger than that is refused outright, so Omnix fits each request to 5,000 (D64): results
-  the model has already read are cut to an excerpt first. A research question takes 10 seconds to
-  a few minutes, mostly waiting for the minute's allowance. `AI_REQUEST_TOKENS` raises the budget
-  on a paid tier.
+  the model has already read are cut to an excerpt first. `AI_REQUEST_TOKENS` raises the budget
+  on a paid tier. Every request resends the conversation, so each extra search or page read costs
+  more than the last; on Groq a chat answer gets one web lookup and gpt-oss thinks briefly
+  (D65), which keeps it to about 10 seconds. `AI_CHAT_WEB_LOOKUPS` and `AI_REASONING_EFFORT`
+  change that; scheduled tasks have no lookup limit.
 - **Tavily**'s free plan is 1,000 credits a month; each search Omnix makes is a basic search,
   one credit. Used up, the agent is told and answers without searching.
 - **`web.fetch` is free**: it is our own code (decision D28).
