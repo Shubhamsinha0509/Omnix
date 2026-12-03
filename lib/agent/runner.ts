@@ -39,6 +39,7 @@ import {
 } from "./runs";
 import { egressCheck, hasPrivateAccess, userUrls } from "./egress";
 import { fitToBudget, flattenToolHistory } from "./context-budget";
+import { uncheckedNumbers } from "./number-check";
 
 /**
  * Guard rails. Every run is bounded: a model that keeps calling tools, a tool that
@@ -389,6 +390,9 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
   /** Native tools dropped for this run only (e.g. after a rate limit). */
   let nativeToolsOffForRun = false;
 
+  /** Whether this run calculated in its VM, which turns on the number check (D67). */
+  let ranCode = false;
+
   /** Web lookups made so far, against the chat answer's limit, if it has one (D65). */
   let webLookups = 0;
   const lookupsSpent = () => options.webLookups != null && webLookups >= options.webLookups;
@@ -606,6 +610,7 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
         }
         toolCalls++;
         if (lookup) webLookups++;
+        if (call.name === "sandbox_run_code") ranCode = true;
 
         // One tool call, one durable step. A tool that fails is retried on its own, and
         // one that has already run — an email that went out — is not run a second time.
@@ -761,6 +766,26 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
         );
         note(`I stopped after ${options.maxIterations} steps without finishing. Try asking in smaller pieces.`);
       }
+    }
+
+    // The number check (D67): after a run that calculated in code, every number in the
+    // reply should be somewhere the run could see it. Plain text matching, no model call.
+    if (ranCode && reply && !pausedForApproval && !signal.aborted) {
+      await durability.step("number-check", async () => {
+        // Not the reply itself (the last message, when the run ended by answering).
+        const sources = (messages.at(-1)?.role === "assistant" ? messages.slice(0, -1) : messages)
+          .filter((message) => message.role !== "system")
+          .map((message) => (typeof message.content === "string" ? message.content : JSON.stringify(message.content ?? "")));
+        const { checked, unchecked } = uncheckedNumbers(reply, sources);
+        if (checked === 0) return;
+        await log("check", null, { kind: "numbers", checked, unchecked });
+        if (unchecked.length > 0) {
+          const listed = unchecked.slice(0, 6).join(", ") + (unchecked.length > 6 ? ", …" : "");
+          note(
+            `Number check: ${listed} ${unchecked.length === 1 ? "isn't" : "aren't"} in anything the agent's code printed or read, so ${unchecked.length === 1 ? "it" : "they"} may not be calculated. Treat ${unchecked.length === 1 ? "it" : "them"} with care.`,
+          );
+        }
+      });
     }
 
     // Every step is in the database before the run is marked as anything (D65).
