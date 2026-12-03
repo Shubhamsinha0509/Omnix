@@ -19,23 +19,23 @@ import { countUnread } from "@/lib/notifications";
  */
 const WorkspaceLayout = async ({ children }: { children: React.ReactNode }) => {
   const user = await getCurrentUser();
-  // A session for an account that's gone (deleted in Settings): it can't own anything, so
-  // send it to sign in again, which starts a new, empty account.
-  if (!user && (await hasOrphanSession())) redirect("/sign-in");
+  // proxy.ts already sends anyone signed out to sign in; this is the second lock, so the
+  // app is never drawn without an account even if the proxy's matcher misses a path.
+  // A session whose account is gone (deleted in Settings) goes to sign in again, which
+  // starts a new, empty account; nobody signed in at all goes to sign up.
+  if (!user) redirect((await hasOrphanSession()) ? "/sign-in" : "/sign-up?callbackUrl=%2Fworkspace");
 
   // The signed-in user's agents, newest first, for the sidebar — plus how many unread
   // things their agents have left them, which is the badge beside Inbox.
-  const [userAgents, unread, usage] = user
-    ? await Promise.all([
-        db
-          .select({ id: agents.id, name: agents.name, avatarSeed: agents.avatarSeed })
-          .from(agents)
-          .where(eq(agents.userId, user.id))
-          .orderBy(desc(agents.createdAt)),
-        countUnread(user.id),
-        getMonthlyUsage(user.id),
-      ])
-    : [[], 0, null];
+  const [userAgents, unread, usage] = await Promise.all([
+    db
+      .select({ id: agents.id, name: agents.name, avatarSeed: agents.avatarSeed })
+      .from(agents)
+      .where(eq(agents.userId, user.id))
+      .orderBy(desc(agents.createdAt)),
+    countUnread(user.id),
+    getMonthlyUsage(user.id),
+  ]);
 
   const plan = getPlan(MOCK_CURRENT_PLAN_ID);
 
@@ -43,15 +43,15 @@ const WorkspaceLayout = async ({ children }: { children: React.ReactNode }) => {
     agents: userAgents,
     unread,
     user: {
-      name: user?.name?.trim() || user?.email?.split("@")[0] || "Guest",
-      email: user?.email ?? "",
-      image: user?.image ?? null,
+      name: user.name?.trim() || user.email.split("@")[0],
+      email: user.email,
+      image: user.image ?? null,
       plan: plan.name,
     },
     // This month's real tokens against the plan's allowance (lib/pricing.ts).
     tokensUsedPercent: Math.min(
       100,
-      Math.round(((usage?.tokens ?? 0) / plan.allowances.tokensPerMonth) * 100),
+      Math.round(((usage.tokens ?? 0) / plan.allowances.tokensPerMonth) * 100),
     ),
   };
 

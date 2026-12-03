@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getServerSession } from "next-auth";
 import { CalendarDays, FileText, Layers, Mail, MessageSquare } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
@@ -8,9 +9,8 @@ import { RunStepRow } from "@/components/custom/design/RunStepRow";
 import { Logo } from "@/components/custom/shell/Logo";
 import { ThemeToggle } from "@/components/custom/shell/ThemeToggle";
 import { AgentAvatar } from "@/components/custom/workspace/AgentAvatar";
+import { authOptions } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-
-const APP_HREF = "/workspace";
 
 const NAV = [
   { label: "Features", href: "#how" },
@@ -66,8 +66,12 @@ function HeroBlob({ kind }: { kind: "purple" | "teal" }) {
 }
 
 /** The public landing page (design/reference/01-landing.html). */
-export default function LandingPage() {
+export default async function LandingPage() {
   const big = "h-12 px-6 text-[15px]";
+  // Signed in: straight into the app. Otherwise "Launch app" means making an account first.
+  // The session cookie alone decides (no database call), so the page stays quick.
+  const signedIn = Boolean((await getServerSession(authOptions))?.user?.email);
+  const APP_HREF = signedIn ? "/workspace" : "/sign-up?callbackUrl=%2Fworkspace";
   return (
     <div className="relative min-h-svh overflow-hidden bg-background">
       <HeroWash className="-top-[120px] h-[820px]" />

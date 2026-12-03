@@ -26,13 +26,16 @@ type StepInput = {
   type: RunStep["type"];
   tool?: string | null;
   payload: Record<string, unknown>;
+  /** Chosen by the caller when it needs the id before the write has finished. */
+  id?: string;
 };
 
 /** Writes one step and returns its id, which an approval needs to point back at it. */
-export async function logStep({ runId, seq, type, tool, payload }: StepInput) {
+export async function logStep({ runId, seq, type, tool, payload, id }: StepInput) {
   const [step] = await db
     .insert(runSteps)
     .values({
+      ...(id ? { id } : {}),
       runId,
       seq,
       type,

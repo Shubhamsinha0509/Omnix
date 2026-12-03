@@ -142,6 +142,22 @@ async function main() {
   check("AI_REQUEST_TOKENS overrides", requestTokenBudget({ GROQ_API_KEY: "k", AI_REQUEST_TOKENS: "30000" }) === 30_000);
   check("…but not with nonsense", requestTokenBudget({ GROQ_API_KEY: "k", AI_REQUEST_TOKENS: "lots" }) === 5_000);
 
+  console.log("\n== Web lookups per chat answer (D65)");
+  const { chatWebLookupLimit } = ai;
+  check("Groq: 1", chatWebLookupLimit({ GROQ_API_KEY: "k" }) === 1);
+  check("OpenRouter: no limit", chatWebLookupLimit({ OPENROUTER_API_KEY: "k" }) === null);
+  check("AI_CHAT_WEB_LOOKUPS overrides", chatWebLookupLimit({ GROQ_API_KEY: "k", AI_CHAT_WEB_LOOKUPS: "4" }) === 4);
+  check("0 means no limit", chatWebLookupLimit({ GROQ_API_KEY: "k", AI_CHAT_WEB_LOOKUPS: "0" }) === null);
+  check("…and nonsense is ignored", chatWebLookupLimit({ GROQ_API_KEY: "k", AI_CHAT_WEB_LOOKUPS: "many" }) === 1);
+
+  console.log("\n== Reasoning effort (D65)");
+  const { reasoningEffort } = ai;
+  check("gpt-oss on Groq: low", reasoningEffort({ GROQ_API_KEY: "k" }) === "low");
+  check("another Groq model: left to Groq", reasoningEffort({ GROQ_API_KEY: "k", AI_MODEL: "qwen/qwen3-32b" }) === undefined);
+  check("OpenRouter: left to the provider", reasoningEffort({ OPENROUTER_API_KEY: "k" }) === undefined);
+  check("AI_REASONING_EFFORT sets it", reasoningEffort({ GROQ_API_KEY: "k", AI_REASONING_EFFORT: "High" }) === "high");
+  check("…'default' sends nothing", reasoningEffort({ GROQ_API_KEY: "k", AI_REASONING_EFFORT: "default" }) === undefined);
+
   type Msg = import("openai/resources/chat/completions").ChatCompletionMessageParam;
   const big = (n: number) => "x".repeat(n);
   const callMsg = (id: string): Msg => ({ role: "assistant", tool_calls: [{ id, type: "function", function: { name: "web_fetch", arguments: "{}" } }] });

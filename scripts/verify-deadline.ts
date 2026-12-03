@@ -32,7 +32,8 @@ function fakeModel() {
     req.on("end", () => {
       requests++;
       const request = JSON.parse(body || "{}") as { messages?: { role: string }[] };
-      const answered = request.messages?.at(-1)?.role === "tool";
+      // The runner may add a system note after the results (D65's lookups left), so skip those.
+      const answered = request.messages?.findLast((message) => message.role !== "system")?.role === "tool";
       const chunk = (delta: object, finish: string | null, usage?: object) =>
         `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: "fake", choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`;
       res.writeHead(200, { "Content-Type": "text/event-stream" });

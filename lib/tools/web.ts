@@ -24,8 +24,12 @@ const READABLE_TYPES = [
 
 const TAVILY_URL = "https://api.tavily.com/search";
 const SEARCH_TIMEOUT_MS = 15_000;
-/** Each result's extract, so five results stay well inside a free-tier token budget. */
-const MAX_EXTRACT_CHARS = 1_200;
+/**
+ * Each result's extract, and how many results by default: small enough that two searches
+ * fit one free-tier request without being cut (D65), about 1,000 tokens each.
+ */
+const MAX_EXTRACT_CHARS = 700;
+const DEFAULT_RESULTS = 4;
 
 /** True when web search is configured: a Tavily key (D63). */
 export function hasSearchKey() {
@@ -46,8 +50,9 @@ export const webSearch: ToolDefinition = {
   label: "Searching the web",
   description:
     "Search the web. Returns the top results, each with its title, URL, a short extract and, when " +
-    "known, its date. Use it for anything recent or anything you would otherwise guess. The extracts " +
-    "are short: open the most relevant results with web.fetch before relying on them, and cite the URLs.",
+    "known, its date. Use it for anything recent or anything you would otherwise guess. Answer from " +
+    "the extracts when they contain what you need, citing their URLs; open a page with web.fetch only " +
+    "when they don't.",
   risk: "read",
   runsIn: "server",
   untrustedOutput: true,
@@ -56,7 +61,7 @@ export const webSearch: ToolDefinition = {
     type: "object",
     properties: {
       query: { type: "string", description: "What to search for, as you would type it into a search engine.", maxLength: 400 },
-      maxResults: { type: "integer", description: "How many results. Default 5, maximum 10.", minimum: 1, maximum: 10 },
+      maxResults: { type: "integer", description: `How many results. Default ${DEFAULT_RESULTS}, maximum 10.`, minimum: 1, maximum: 10 },
       topic: {
         type: "string",
         enum: ["general", "news"],
@@ -88,7 +93,7 @@ export const webSearch: ToolDefinition = {
         body: JSON.stringify({
           query,
           search_depth: "basic",
-          max_results: typeof args.maxResults === "number" ? args.maxResults : 5,
+          max_results: typeof args.maxResults === "number" ? args.maxResults : DEFAULT_RESULTS,
           topic: args.topic === "news" ? "news" : "general",
           ...(typeof args.timeRange === "string" ? { time_range: args.timeRange } : {}),
           include_answer: false,
