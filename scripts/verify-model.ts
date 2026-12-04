@@ -131,6 +131,10 @@ async function main() {
   check("a too-large request says to start a new chat", /new chat/.test(friendlyModelError(apiError(413), true, groq)));
   const badCall = friendlyModelError(apiError(400, "tool_use_failed: Failed to call a function"), true, groq);
   check("a tool call the model botched: try again, not a setup problem", /try again/i.test(badCall) && badCall !== MODEL_SETUP_MESSAGE, badCall);
+  const unparsed = { message: "Parsing failed. The model generated output that could not be parsed.", code: "output_parse_failed" };
+  check("output Groq couldn't parse reads as a slip too", /try again/i.test(friendlyModelError(unparsed, true, groq)));
+  const { isToolSlip } = await import("@/lib/agent/runner");
+  check("…and is retried like one", isToolSlip(unparsed) && !isToolSlip(apiError(429)));
   check("a background run's error (status in the message) maps the same", friendlyModelError({ message: "401 Unauthorized" }, true, groq) === MODEL_SETUP_MESSAGE);
   console.error = realError;
 
