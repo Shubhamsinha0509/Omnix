@@ -4,6 +4,9 @@ import type { ChatCompletionMessageParam, ChatCompletionTool } from "openai/reso
 import type { Agent, User } from "@/db";
 import {
   CHAT_MODEL,
+  activeModel,
+  isDailyLimit,
+  restMainModel,
   buildSystemPrompt,
   chatWebLookupLimit,
   getModelClient,
@@ -535,6 +538,8 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
           finishReason: result.finishReason,
           // Set when the request was cut to fit the provider's limit (D64).
           ...(result.context ? { context: result.context } : {}),
+          // Set when the fallback answered: the main model's daily limit was spent (D69).
+          ...(result.model !== CHAT_MODEL ? { model: result.model } : {}),
         });
 
         // Search runs inside OpenRouter, so we learn about it from the citations and the
@@ -836,6 +841,7 @@ const EMPTY_TURN = {
   finishReason: undefined as string | undefined,
   inputTokens: 0,
   outputTokens: 0,
+  model: CHAT_MODEL,
   context: undefined,
 };
 
@@ -907,20 +913,35 @@ async function streamTurn(args: {
   /** Called with each piece of reply text as it arrives. */
   onText: (text: string) => void;
 }) {
-  const stream = await getModelClient().chat.completions.create(
-    {
-      model: CHAT_MODEL,
-      messages: args.messages,
-      stream: true,
-      // Usage only comes back in a streamed response if it's asked for.
-      stream_options: { include_usage: true },
-      // How long a reasoning model thinks before answering (D65), when set for the model.
-      ...(REASONING_EFFORT ? { reasoning_effort: REASONING_EFFORT } : {}),
-      // The cast carries OpenRouter's server tools, which the SDK's own union lacks.
-      ...(args.modelTools.length > 0 ? { tools: args.modelTools as ChatCompletionTool[] } : {}),
-    },
-    { signal: args.signal },
-  );
+  const open = (model: string) =>
+    getModelClient().chat.completions.create(
+      {
+        model,
+        messages: args.messages,
+        stream: true,
+        // Usage only comes back in a streamed response if it's asked for.
+        stream_options: { include_usage: true },
+        // How long a reasoning model thinks before answering (D65), when set for the model.
+        ...(REASONING_EFFORT ? { reasoning_effort: REASONING_EFFORT } : {}),
+        // The cast carries OpenRouter's server tools, which the SDK's own union lacks.
+        ...(args.modelTools.length > 0 ? { tools: args.modelTools as ChatCompletionTool[] } : {}),
+      },
+      { signal: args.signal },
+    );
+
+  // The main model's daily limit spent: the same request goes to the fallback (D69), and
+  // so do the next ones until the provider says the main model is free again.
+  let model = activeModel();
+  let stream: Awaited<ReturnType<typeof open>>;
+  try {
+    stream = await open(model);
+  } catch (error) {
+    const fallback = model === CHAT_MODEL && isDailyLimit(error) ? restMainModel(error) : null;
+    if (!fallback) throw error;
+    console.warn(`${CHAT_MODEL} hit its daily limit; using ${fallback} until it resets.`);
+    model = fallback;
+    stream = await open(model);
+  }
 
   const calls: StreamedCall[] = [];
   const citations: Citation[] = [];
@@ -995,6 +1016,7 @@ async function streamTurn(args: {
     finishReason,
     inputTokens,
     outputTokens,
+    model,
   };
 }
 

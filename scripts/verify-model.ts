@@ -162,6 +162,38 @@ async function main() {
   check("AI_REASONING_EFFORT sets it", reasoningEffort({ GROQ_API_KEY: "k", AI_REASONING_EFFORT: "High" }) === "high");
   check("…'default' sends nothing", reasoningEffort({ GROQ_API_KEY: "k", AI_REASONING_EFFORT: "default" }) === undefined);
 
+  console.log("\n== Fallback model at the daily limit (D69)");
+  const { resolveFallbackModel, isDailyLimit, dailyLimitWaitMs, activeModel, restMainModel, CHAT_MODEL, FALLBACK_MODEL } = ai;
+  check("Groq: gpt-oss-20b", resolveFallbackModel({ GROQ_API_KEY: "k" }) === "openai/gpt-oss-20b");
+  check("OpenRouter: none", resolveFallbackModel({ OPENROUTER_API_KEY: "k" }) === null);
+  check("AI_FALLBACK_MODEL names another", resolveFallbackModel({ GROQ_API_KEY: "k", AI_FALLBACK_MODEL: "qwen/qwen3-32b" }) === "qwen/qwen3-32b");
+  check("…'none' turns it off", resolveFallbackModel({ GROQ_API_KEY: "k", AI_FALLBACK_MODEL: "none" }) === null);
+  check("never the main model itself", resolveFallbackModel({ GROQ_API_KEY: "k", AI_MODEL: "openai/gpt-oss-20b" }) === null);
+  const tpdText =
+    "429 Rate limit reached for model `openai/gpt-oss-120b` in organization `org_x` service tier `on_demand` on tokens per day (TPD): " +
+    "Limit 200000, Used 199539, Requested 1204. Please try again in 7m26.4s.";
+  const tpd = new APIError(429, { message: tpdText }, tpdText, new Headers({ "retry-after": "447" }));
+  const tpm = apiError(429, "Rate limit reached for model `openai/gpt-oss-120b` on tokens per minute (TPM): Limit 8000, Used 7000");
+  check("Groq's tokens-per-day 429 is a daily limit", isDailyLimit(tpd));
+  check("…and so is requests per day", isDailyLimit(apiError(429, "Rate limit reached on requests per day (RPD): Limit 1000")));
+  check("tokens per minute is not (waiting helps)", !isDailyLimit(tpm));
+  check("…nor another status", !isDailyLimit(apiError(413, "tokens per day")));
+  check("after a background run's JSON round trip, still recognised", isDailyLimit({ message: tpdText }));
+  check("the wait comes from retry-after", dailyLimitWaitMs(tpd) === 447_000);
+  check("…or from Groq's wording", dailyLimitWaitMs({ message: tpdText }) === 446_400, dailyLimitWaitMs({ message: tpdText }));
+  check("…in hours too", dailyLimitWaitMs({ message: "try again in 1h2m3s" }) === 3_723_000, dailyLimitWaitMs({ message: "try again in 1h2m3s" }));
+  check("…or 10 minutes when unknown", dailyLimitWaitMs({ message: "per day" }) === 600_000);
+  check("with no keys set, the main model is gpt-oss-120b and the fallback gpt-oss-20b", CHAT_MODEL === GROQ_MODEL && FALLBACK_MODEL === "openai/gpt-oss-20b");
+  const t0 = Date.now();
+  check("normally requests go to the main model", activeModel(t0) === CHAT_MODEL);
+  check("at the daily limit, the fallback is returned", restMainModel(tpd, t0) === FALLBACK_MODEL);
+  check("…and used for the next requests", activeModel(t0 + 60_000) === FALLBACK_MODEL);
+  check("…until the limit's wait is over", activeModel(t0 + 448_000) === CHAT_MODEL);
+  const dailyProd = friendlyModelError(tpd, true, groq);
+  check("in production, both out: says today's allowance is used, not 'wait a moment'", /allowance for today/.test(dailyProd) && !leaks(dailyProd), dailyProd);
+  check("locally, names both models", /gpt-oss-120b.*gpt-oss-20b/.test(friendlyModelError(tpd, false, groq, GROQ_MODEL)));
+  check("a per-minute 429 keeps its own message", /busy right now/.test(friendlyModelError(tpm, true, groq)));
+
   type Msg = import("openai/resources/chat/completions").ChatCompletionMessageParam;
   const big = (n: number) => "x".repeat(n);
   const callMsg = (id: string): Msg => ({ role: "assistant", tool_calls: [{ id, type: "function", function: { name: "web_fetch", arguments: "{}" } }] });

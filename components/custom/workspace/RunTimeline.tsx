@@ -39,6 +39,17 @@ export function buildRunRows(
       case "model": {
         const text = textOf(payload.text).trim();
         const calls = Array.isArray(payload.calls) ? payload.calls.length : 0;
+        // Set when the backup model answered: the main one's daily limit was spent (D69).
+        const backup = textOf(payload.model);
+        if (backup && !rows.some((row) => row.key.startsWith("backup-"))) {
+          rows.push({
+            key: `backup-${step.id}`,
+            label: `Main model's daily limit reached, so ${backup.replace(/^.*\//, "")} answered`,
+            state: "done",
+            at: step.createdAt,
+            steps: [step],
+          });
+        }
         if (text && calls === 0) {
           reply = text;
           rows.push({ key: step.id, label: "Wrote the reply", state: "done", at: step.createdAt, steps: [step] });

@@ -1,5 +1,6 @@
 /**
- * Rate limits (lib/rate-limit.ts) and the monthly VM time cap (lib/vm-usage.ts).
+ * Rate limits (lib/rate-limit.ts), the monthly VM time cap (lib/vm-usage.ts) and the AI
+ * token limits per user (lib/token-budget.ts).
  *
  *   npm run verify:limits             no VM is started
  *   npm run verify:limits -- --live   also starts one real VM for about a minute
@@ -27,7 +28,7 @@ async function main() {
   const { rateLimit, RATE_LIMITS } = await import("@/lib/rate-limit");
   const usage = await import("@/lib/vm-usage");
   const vmLib = await import("@/lib/sandbox");
-  const { db, users, agents, rateLimits, vmUsage } = await import("@/db");
+  const { db, users, agents, rateLimits, runs, vmUsage } = await import("@/db");
   const { asc, eq, like, and, gte } = await import("drizzle-orm");
 
   const [user] = await db.select().from(users).orderBy(asc(users.id)).limit(1);
@@ -67,6 +68,61 @@ async function main() {
     check("Start is refused at the cap, before E2B is called", "error" in refused && refused.error.includes("minutes of VM time this month"), refused);
     const viaTool = await vmLib.sandboxForTool(user.id, agent.id);
     check("so is an agent's VM tool call", "error" in viaTool && viaTool.error.includes("VM time"), "error" in viaTool ? viaTool.error : "started");
+
+    console.log("\n== AI tokens per user (D68)");
+    const tb = await import("@/lib/token-budget");
+    const now = new Date("2026-12-05T12:00:00Z");
+    const hoursAgo = (h: number) => new Date(now.getTime() - h * 3600_000);
+    const base = { now, monthLimit: 100_000, monthResetsAt: new Date("2027-01-01T00:00:00Z"), dayLimit: 30_000 };
+
+    const fine = tb.judgeTokenBudget({ ...base, monthTokens: 20_000, dayRuns: [{ startedAt: hoursAgo(2), tokens: 5_000 }] });
+    check("under both limits: allowed", fine.ok, fine);
+
+    const month = tb.judgeTokenBudget({ ...base, monthTokens: 100_000, dayRuns: [] });
+    check("month used up: refused, says when it resets", !month.ok && month.which === "month" && /100,000 AI tokens.*1 Jan/.test(month.message), month);
+
+    const dayRuns = [
+      { startedAt: hoursAgo(20), tokens: 12_000 },
+      { startedAt: hoursAgo(10), tokens: 10_000 },
+      { startedAt: hoursAgo(1), tokens: 9_000 },
+    ];
+    const day = tb.judgeTokenBudget({ ...base, monthTokens: 40_000, dayRuns });
+    check("31,000 in 24 h against 30,000: refused", !day.ok && day.which === "day", day);
+    check(
+      "room comes back when the oldest run is 24 h old (in 4 h)",
+      !day.ok && day.resetsAt.getTime() === hoursAgo(20).getTime() + 24 * 3600_000 && /about 4 h 0 min/.test(day.message),
+      !day.ok && day.message,
+    );
+
+    const noDaily = tb.judgeTokenBudget({ ...base, dayLimit: null, monthTokens: 40_000, dayRuns });
+    check("daily limit off (0): only the month counts", noDaily.ok, noDaily);
+
+    check("AI_DAILY_TOKENS_PER_USER: default 30,000", tb.dailyTokenLimit({}) === 30_000);
+    check("…0 turns it off", tb.dailyTokenLimit({ AI_DAILY_TOKENS_PER_USER: "0" }) === null);
+    check("…a number sets it", tb.dailyTokenLimit({ AI_DAILY_TOKENS_PER_USER: "50000" }) === 50_000);
+    check("…nonsense keeps the default", tb.dailyTokenLimit({ AI_DAILY_TOKENS_PER_USER: "lots" }) === 30_000);
+    check("AI_UNLIMITED_USERS matches emails, any case and spacing", tb.isUnlimitedUser("Owner@Example.com", { AI_UNLIMITED_USERS: "a@b.c, owner@example.com" }));
+    check("…and no one else", !tb.isUnlimitedUser("other@example.com", { AI_UNLIMITED_USERS: "owner@example.com" }));
+
+    // From the database: a run's tokens count, for this user only.
+    const savedUnlimited = process.env.AI_UNLIMITED_USERS;
+    delete process.env.AI_UNLIMITED_USERS;
+    try {
+      const before = await tb.tokenBudget(user);
+      await db.insert(runs).values({ agentId: agent.id, userId: user.id, trigger: "chat", status: "succeeded", inputTokens: 1_000, outputTokens: 234 });
+      const after = await tb.tokenBudget(user);
+      if (before.ok && after.ok) {
+        check("a finished run's 1,234 tokens count for the day and the month", after.dayTokens - before.dayTokens === 1_234 && after.monthTokens - before.monthTokens === 1_234, { before, after });
+      } else {
+        check("this account is already over a limit, and stays refused", !after.ok, after);
+        console.log(`       (${!after.ok ? after.message : ""})`);
+      }
+      process.env.AI_UNLIMITED_USERS = user.email;
+      check("an account in AI_UNLIMITED_USERS is never refused", (await tb.tokenBudget(user)).ok);
+    } finally {
+      if (savedUnlimited === undefined) delete process.env.AI_UNLIMITED_USERS;
+      else process.env.AI_UNLIMITED_USERS = savedUnlimited;
+    }
 
     if (live) {
       console.log("\n== Stops at the cap (live)");

@@ -12,6 +12,7 @@ import {
 import { modelNotice } from "@/lib/ai";
 import { getCurrentUser } from "@/lib/auth";
 import { rateLimit } from "@/lib/rate-limit";
+import { tokenBudget } from "@/lib/token-budget";
 
 /**
  * How long the host may let this request run, in seconds (Next.js route segment config;
@@ -68,6 +69,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         { status: 429, headers: { "Retry-After": String(checked.retryAfterSeconds) } },
       );
     }
+  }
+
+  // The user's AI tokens, this month and over the last 24 hours (D68).
+  const budget = await tokenBudget(user);
+  if (!budget.ok) {
+    return Response.json(
+      { error: budget.message },
+      { status: 429, headers: { "Retry-After": String(budget.retryAfterSeconds) } },
+    );
   }
 
   // Continue the given conversation, or start a new one — either way claiming it, so only

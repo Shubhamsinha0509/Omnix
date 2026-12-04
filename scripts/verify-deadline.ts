@@ -26,12 +26,22 @@ function check(name: string, condition: unknown, detail?: unknown) {
 /** A stand-in for the AI provider: asks for `time.now` until it has a tool result, then answers. */
 function fakeModel() {
   let requests = 0;
+  /** Models whose daily limit is spent: refused like Groq refuses them (D69). */
+  const exhausted = new Set<string>();
+  const asked: string[] = [];
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
     req.on("end", () => {
       requests++;
-      const request = JSON.parse(body || "{}") as { messages?: { role: string }[] };
+      const request = JSON.parse(body || "{}") as { model?: string; messages?: { role: string }[] };
+      asked.push(request.model ?? "");
+      if (exhausted.has(request.model ?? "")) {
+        const message = `Rate limit reached for model \`${request.model}\` on tokens per day (TPD): Limit 200000, Used 199990, Requested 900. Please try again in 7m26.4s.`;
+        res.writeHead(429, { "Content-Type": "application/json", "retry-after": "447", "x-should-retry": "false" });
+        res.end(JSON.stringify({ error: { message, type: "tokens", code: "rate_limit_exceeded" } }));
+        return;
+      }
       // The runner may add a system note after the results (D65's lookups left), so skip those.
       const answered = request.messages?.findLast((message) => message.role !== "system")?.role === "tool";
       const chunk = (delta: object, finish: string | null, usage?: object) =>
@@ -47,7 +57,16 @@ function fakeModel() {
       res.end("data: [DONE]\n\n");
     });
   });
-  return { server, count: () => requests, reset: () => (requests = 0) };
+  return {
+    server,
+    exhausted,
+    asked,
+    count: () => requests,
+    reset: () => {
+      requests = 0;
+      asked.length = 0;
+    },
+  };
 }
 
 async function main() {
@@ -108,6 +127,30 @@ async function main() {
     const late = await turn(Date.now() + 1_000);
     check("no model call at all", late.modelCalls === 0, late.modelCalls);
     check("and the same clear note", late.notes.some((n) => n.includes('Send "continue"')), late.notes);
+
+    // Last: once the main model is resting, it stays resting for this process.
+    console.log("\n== The main model's daily limit (D69)");
+    const { CHAT_MODEL, FALLBACK_MODEL } = await import("@/lib/ai");
+    check(`main ${CHAT_MODEL}, fallback ${FALLBACK_MODEL}`, Boolean(FALLBACK_MODEL) && FALLBACK_MODEL !== CHAT_MODEL);
+    model.exhausted.add(CHAT_MODEL);
+    const quiet = console.warn;
+    console.warn = () => {};
+    const fellBack = await turn();
+    console.warn = quiet;
+    check("the turn still succeeds", fellBack.outcome.status === "succeeded" && fellBack.outcome.reply === "It is now.", fellBack);
+    check(
+      "the main model is asked once, then only the fallback",
+      JSON.stringify(model.asked) === JSON.stringify([CHAT_MODEL, FALLBACK_MODEL, FALLBACK_MODEL]),
+      model.asked,
+    );
+    const logged = (await db.select().from(runSteps).where(eq(runSteps.runId, fellBack.outcome.runId)))
+      .filter((s) => s.type === "model")
+      .map((s) => (s.payload as { model?: string }).model);
+    check("the run log says which turns the fallback answered", logged.length === 2 && logged.every((m) => m === FALLBACK_MODEL), logged);
+
+    model.exhausted.add(FALLBACK_MODEL!);
+    const bothOut = await turn();
+    check("both out: the run fails with today's-allowance message, not 'wait a moment'", bothOut.outcome.status === "failed" && /daily limit|allowance for today/i.test(bothOut.notes.join(" ") + String(bothOut.outcome.error)), bothOut);
   } finally {
     await db.delete(agents).where(eq(agents.id, agent.id));
     model.server.close();
