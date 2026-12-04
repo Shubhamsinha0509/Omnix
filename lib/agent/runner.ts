@@ -841,12 +841,14 @@ const EMPTY_TURN = {
 
 /**
  * The provider refused a turn because the model called a tool wrongly: one it wasn't
- * offered, or with arguments it couldn't parse. Groq's wordings (they arrive mid-stream,
- * without a status code).
+ * offered, or with arguments it couldn't parse, or output that was neither a tool call nor
+ * an answer ("output_parse_failed": gpt-oss wrote "Need share file." where a call belonged).
+ * Groq's wordings (they arrive mid-stream, without a status code).
  */
 export function isToolSlip(error: unknown) {
-  return /tool call validation failed|not in request\.tools|tool choice is none|tool_use_failed|failed to call a function/i.test(
-    String((error as Error)?.message ?? ""),
+  const code = String((error as { code?: unknown })?.code ?? "");
+  return /tool call validation failed|not in request\.tools|tool choice is none|tool_use_failed|failed to call a function|output_parse_failed|could not be parsed/i.test(
+    `${code} ${String((error as Error)?.message ?? "")}`,
   );
 }
 
