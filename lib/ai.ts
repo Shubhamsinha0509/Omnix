@@ -21,6 +21,11 @@ export const AI_PROVIDERS = {
     baseURL: "https://api.groq.com/openai/v1",
     /** Tool calling on Groq's free tier. Ids at console.groq.com/docs/models. */
     defaultModel: "openai/gpt-oss-120b",
+    /**
+     * Used while the main model's daily limit is spent (D69). Groq counts tokens a day per
+     * model, so the smaller gpt-oss has its own 200,000: same family, same tool format.
+     */
+    fallbackModel: "openai/gpt-oss-20b",
     keysUrl: "console.groq.com/keys",
     modelsUrl: "console.groq.com/docs/models",
     limitsUrl: "console.groq.com/settings/limits",
@@ -46,6 +51,7 @@ export const AI_PROVIDERS = {
     baseURL: "https://openrouter.ai/api/v1",
     /** Free (D38), so local development only: production refuses it (D59). */
     defaultModel: "nvidia/nemotron-3-ultra-550b-a55b:free",
+    fallbackModel: null,
     keysUrl: "openrouter.ai/keys",
     modelsUrl: "openrouter.ai/models",
     limitsUrl: "openrouter.ai/settings/credits",
@@ -151,6 +157,76 @@ export function resolveModel(env: ModelEnv = process.env): string {
 }
 
 export const CHAT_MODEL = resolveModel();
+
+/**
+ * The model to use while the main one's daily limit is spent, or null for none (D69).
+ * `AI_FALLBACK_MODEL` names another of the same provider's models; "none" turns it off.
+ * The default is the provider's own (Groq: gpt-oss-20b), and never the main model itself.
+ */
+export function resolveFallbackModel(env: ModelEnv = process.env): string | null {
+  const provider = aiProvider(env);
+  const set = env.AI_FALLBACK_MODEL?.trim();
+  let id: string | null = provider.fallbackModel;
+  if (set) {
+    if (/^(none|off|0)$/i.test(set)) return null;
+    if (MODEL_ID[provider.id].test(set)) id = set;
+    else console.warn(`AI_FALLBACK_MODEL "${set}" doesn't look like a ${provider.name} model id; ignoring it.`);
+  }
+  return id && id !== resolveModel(env) ? id : null;
+}
+
+export const FALLBACK_MODEL = resolveFallbackModel();
+
+/**
+ * The provider refused because a **daily** allowance is spent (Groq: tokens or requests per
+ * day). Unlike the per-minute limits, waiting a minute won't help, so the SDK's own retries
+ * don't either (Groq sends `x-should-retry: false`).
+ */
+export function isDailyLimit(error: unknown) {
+  const status = (error as { status?: unknown })?.status;
+  const message = String((error as { message?: unknown })?.message ?? "");
+  return (status === 429 || /^429\b/.test(message)) && /per day|\b(TPD|RPD)\b/i.test(message);
+}
+
+/**
+ * How long until the provider will take the main model again, in ms, from the error's
+ * `retry-after` header or Groq's "Please try again in 7m26.4s". Unknown: 10 minutes, so
+ * the main model is tried again now and then rather than never.
+ */
+export function dailyLimitWaitMs(error: unknown) {
+  const headers = (error as { headers?: unknown })?.headers;
+  const header =
+    headers && typeof (headers as Headers).get === "function"
+      ? (headers as Headers).get("retry-after")
+      : (headers as Record<string, string> | undefined)?.["retry-after"];
+  const seconds = Number(header);
+  if (header && Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds * 1000);
+
+  const message = String((error as { message?: unknown })?.message ?? "");
+  const wait = /try again in\s+(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?/i.exec(message);
+  if (wait && (wait[1] || wait[2] || wait[3])) {
+    return Math.ceil(((Number(wait[1] ?? 0) * 60 + Number(wait[2] ?? 0)) * 60 + Number(wait[3] ?? 0)) * 1000);
+  }
+  return 10 * 60_000;
+}
+
+/**
+ * Until when the main model is resting after its daily limit (D69). Per server instance:
+ * an instance that hasn't heard yet spends one refused request finding out.
+ */
+let mainModelRestsUntil = 0;
+
+/** The model the next request should go to. */
+export function activeModel(now = Date.now()) {
+  return FALLBACK_MODEL && now < mainModelRestsUntil ? FALLBACK_MODEL : CHAT_MODEL;
+}
+
+/** Records the main model's daily limit; returns the fallback to use, or null for none. */
+export function restMainModel(error: unknown, now = Date.now()) {
+  if (!FALLBACK_MODEL) return null;
+  mainModelRestsUntil = now + dailyLimitWaitMs(error);
+  return FALLBACK_MODEL;
+}
 
 /**
  * Why the model setup isn't safe to run in production, or null when it is (D59, D63).

@@ -17,6 +17,8 @@ These documents are the plan we build from. Read them before starting a new feat
 | 9 | [Decisions](09-decisions.md) | Log of technical decisions and why we made them |
 | 10 | [Open questions](10-open-questions.md) | Things we still need to decide |
 | 11 | [Diagrams](11-diagrams.md) | The system, data model, run flows and lifecycles, drawn in Mermaid |
+| 12 | [Try these agents](12-try-agents.md) | Five test agents, one per thing Omnix does, with messages to send |
+| 13 | [Deploying to Vercel](13-deploy.md) | Putting Omnix online on free plans, step by step |
 
 ## Status labels used in these docs
 

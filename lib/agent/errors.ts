@@ -1,6 +1,6 @@
 import { APIError } from "openai";
 
-import { CHAT_MODEL, MODEL_SETUP_MESSAGE, aiProvider, type AiProvider } from "@/lib/ai";
+import { CHAT_MODEL, FALLBACK_MODEL, MODEL_SETUP_MESSAGE, aiProvider, isDailyLimit, type AiProvider } from "@/lib/ai";
 import { devOnly, isProduction } from "@/lib/setup";
 
 /**
@@ -41,6 +41,16 @@ export function friendlyModelError(
     return pick(
       `${model} wrote a tool call ${name} couldn't read. Try again; if it keeps happening, try another model in AI_MODEL (${modelsUrl}).`,
       "The AI tripped over its own tool call. Please try again.",
+    );
+  }
+
+  // A daily allowance spent, on the fallback too if there is one (D69): waiting a minute
+  // won't help, so don't say it will.
+  if (isDailyLimit(error)) {
+    return pick(
+      `${name}'s daily limit for "${model}"${FALLBACK_MODEL ? ` and the fallback "${FALLBACK_MODEL}"` : ""} is used up (${limitsUrl}). ` +
+        "It frees up over 24 hours from when it was used.",
+      "The AI has used up its free allowance for today. Please try again in a few hours.",
     );
   }
 

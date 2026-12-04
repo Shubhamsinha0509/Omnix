@@ -6,6 +6,7 @@ import type { Durability } from "@/lib/agent/durability";
 import { runAgent } from "@/lib/agent/runner";
 import { deliverTaskResult } from "@/lib/delivery";
 import { notify } from "@/lib/notifications";
+import { tokenBudget } from "@/lib/token-budget";
 import {
   TASK_LIMITS,
   claimDueTasks,
@@ -180,6 +181,23 @@ export const runTask = inngest.createFunction(
       return { used };
     });
     if (overBudget) return { skipped: "daily_limit", used: overBudget.used };
+
+    // The user's AI tokens (D68): the same limits a chat message is checked against.
+    const outOfTokens = await step.run("check-token-budget", async () => {
+      const budget = await tokenBudget(user);
+      if (budget.ok) return null;
+
+      await notify({
+        userId: user.id,
+        kind: "task_failed",
+        title: `${task.name} was skipped`,
+        body: `${budget.message} This run was skipped; the task will run again at its next scheduled time.`,
+        agentId: agent.id,
+        taskId: task.id,
+      });
+      return { which: budget.which };
+    });
+    if (outOfTokens) return { skipped: "token_budget", which: outOfTokens.which };
 
     await step.run("mark-task-started", async () => {
       await markTaskStarted(task.id);

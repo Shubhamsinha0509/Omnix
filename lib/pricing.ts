@@ -4,8 +4,9 @@
  * meter).
  *
  * A starting set, approved for the page: the numbers still have to be checked against what
- * they cost us (E2B's per-second VM price, the model's token price) before they are real,
- * and nothing enforces them yet. Plans, limits and billing are Phase 7
+ * they cost us (E2B's per-second VM price, the model's token price) before they are real.
+ * VM minutes (lib/vm-usage.ts) and tokens (lib/token-budget.ts, D68) are enforced; the
+ * other allowances aren't yet. Plans, limits and billing are Phase 7
  * (docs/08-roadmap.md). The one place a plan is written down: `allowances` holds the
  * numbers, and the landing page's limit tiles are formatted from them by `planLimits`, so
  * a screen can't show an allowance the plan doesn't have. Which plan a user is on is still
