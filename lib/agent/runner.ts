@@ -73,6 +73,20 @@ export const LIMITS = {
 };
 
 /**
+ * Tokens kept back for a closing answer when a run nears its ceiling — the token
+ * equivalent of `timeReserveMs` (D68). Without it a run would stop mid-research having
+ * spent the user's allowance and said nothing.
+ *
+ * One more request plus its reply. A request is fitted to `requestTokenBudget()` where the
+ * provider has one (Groq's free tier: 5,000); without one a conversation can be far
+ * larger, so this is a floor rather than a promise — the run stops at its ceiling either
+ * way, and the reserve only decides whether it gets to say so first.
+ */
+function tokenReserve() {
+  return (requestTokenBudget() ?? 8_000) + 1_000;
+}
+
+/**
  * A server tool the API tier or the chosen model won't allow is dropped, not fatal: a
  * refusal retries the turn without native tools. See decision D25.
  *
@@ -142,6 +156,12 @@ export type RunAgentOptions = {
    * background run wraps each one in a durable Inngest step (decision D41).
    */
   durability?: Durability;
+  /**
+   * Tokens this run may spend before it stops, or null for no ceiling. This is the user's
+   * remaining allowance from `tokenBudget()`: checking it before the run only refuses the
+   * *next* one, so the run carries its own ceiling too (D68).
+   */
+  tokenCeiling?: number | null;
   /**
    * What to do when the agent asks permission. Given one, the run **waits** for the
    * decision and carries on (background). Without one, the turn stops with
@@ -228,6 +248,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunOutcome> {
     maxIterations,
     webLookups: trigger === "chat" ? chatWebLookupLimit() : null,
     deadlineAt: options.deadlineAt,
+    tokenCeiling: options.tokenCeiling ?? null,
   });
 }
 
@@ -321,6 +342,9 @@ export async function resumeAgent(options: ResumeAgentOptions): Promise<ResumeRe
       maxIterations: LIMITS.maxIterations,
       webLookups: chatWebLookupLimit(),
       deadlineAt: options.deadlineAt,
+      // The ceiling the paused turn was working inside, so the pause doesn't hand the run
+      // a fresh allowance. Absent on rows stored before D68's run ceiling existed.
+      tokenCeiling: resume.tokenCeiling ?? null,
     }),
   };
 }
@@ -344,6 +368,8 @@ type DriveOptions = {
   maxIterations: number;
   /** Web lookups a chat answer may make before answering, or null for no limit (D65). */
   webLookups: number | null;
+  /** Tokens this run may spend in total, or null for no ceiling (D68). */
+  tokenCeiling: number | null;
   /**
    * When the request running this turn will be killed by the host (epoch ms), for chat
    * turns. The turn stops cleanly before it instead of being cut off mid-step (D58).
@@ -509,6 +535,28 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
   /** The turn ended at its deadline (either check), for the run's final status. */
   let timedOut = false;
 
+  /**
+   * Tokens left of this run's own ceiling, counting what every turn so far has cost.
+   * Infinity when the run has no ceiling (an unlimited user, or a resumed turn from before
+   * D68's run ceiling). The ceiling is the user's *remaining* allowance, so a run can no
+   * longer spend a whole month in one go and leave only the next run to be refused.
+   */
+  const tokensLeft = () =>
+    options.tokenCeiling === null ? Infinity : options.tokenCeiling - (inputTokens + outputTokens);
+  const outOfTokens =
+    "This used up the AI tokens you have left, so I stopped here. Your usage and allowance are on the Usage page.";
+  /**
+   * Said when the reserve has taken the agent's tools away — all of them, not just search,
+   * so an agent that would have read the user's mail answers without it. Without this the
+   * reply is simply, inexplicably uninformed.
+   */
+  const lowOnTokens =
+    "You're low on AI tokens, so I answered without using my tools. Your usage and allowance are on the Usage page.";
+  /** The run ended at its token ceiling, for the run's final status. */
+  let spentBudget = false;
+  /** `lowOnTokens` is said once a run, not once a turn: the reserve stays spent. */
+  let toldLowOnTokens = false;
+
   try {
     for (let iteration = options.spent.iteration + 1; iteration <= options.maxIterations; iteration++) {
       // Not enough time left for another model turn: stop cleanly rather than be cut off.
@@ -519,13 +567,35 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
         break;
       }
 
+      // The run's token ceiling is spent: stop before buying another turn (D68).
+      if (tokensLeft() <= 0) {
+        await durability.step(`limit-tokens-${iteration}`, () =>
+          log("error", null, { reason: "token_budget", limit: options.tokenCeiling }),
+        );
+        note(outOfTokens);
+        spentBudget = true;
+        break;
+      }
+
       /**
        * One model turn, as one durable step: the call to the provider and the log of
        * what it said. They go together because a retry must not write the step twice,
        * and because everything the loop does next is decided from this result alone.
        */
-      // The last turn: the last iteration, or too little time left to run another tool.
-      const final = iteration === options.maxIterations || timeLeft() < LIMITS.minToolTimeMs;
+      // The last turn: the last iteration, too little time left to run another tool, or
+      // only enough of the token ceiling left to answer with (D68).
+      const lastIteration = iteration === options.maxIterations;
+      const shortOfTime = timeLeft() < LIMITS.minToolTimeMs;
+      const inReserve = tokensLeft() <= tokenReserve();
+      const final = lastIteration || shortOfTime || inReserve;
+
+      // Tell the user when it is the token reserve that took the tools away, and only
+      // then: the other two limits stop the run outright and say so themselves, and an
+      // agent with no tools has lost nothing to explain.
+      if (inReserve && !lastIteration && !shortOfTime && !toldLowOnTokens && allTools.length > 0) {
+        toldLowOnTokens = true;
+        note(lowOnTokens);
+      }
 
       const turn = await durability.step(`model-${iteration}`, async () => {
         const result = await turnWithFallback(final);
@@ -567,6 +637,13 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
             log("error", null, { reason: "max_iterations", limit: options.maxIterations }),
           );
           note(`I stopped after ${options.maxIterations} steps without finishing. Try asking in smaller pieces.`);
+        } else if (inReserve) {
+          // The token ceiling made this the last turn, and the closing answer was refused.
+          await durability.step(`limit-tokens-${iteration}`, () =>
+            log("error", null, { reason: "token_budget", limit: options.tokenCeiling }),
+          );
+          note(outOfTokens);
+          spentBudget = true;
         } else if (timeLeft() >= LIMITS.minToolTimeMs) {
           // Not the step or time limit, so the web lookups ran out (D65) and the answer failed.
           await durability.step(`limit-lookups-${iteration}`, () =>
@@ -676,7 +753,7 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
             // agent has read.
             resume: options.awaitApproval
               ? undefined
-              : { messages, timezone, iteration, toolCalls, inputTokens, outputTokens },
+              : { messages, timezone, iteration, toolCalls, inputTokens, outputTokens, tokenCeiling: options.tokenCeiling },
           });
           return {
             id: created.id,
@@ -802,13 +879,19 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
     }
 
     // A stop can land between turns without anything throwing; it is still a cancellation.
-    // So is reaching the time limit with nothing said yet: the user is asked to continue,
-    // nothing went wrong (D58).
-    const status = signal.aborted || (timedOut && !reply) ? "cancelled" : reply ? "succeeded" : "failed";
+    // So is running out of room with nothing said yet — the time limit (D58) or the token
+    // ceiling (D68): the agent didn't fail, the run had nowhere left to go.
+    const ranOut = timedOut || spentBudget;
+    const status = signal.aborted || (ranOut && !reply) ? "cancelled" : reply ? "succeeded" : "failed";
     await finishRun({
       runId,
       status,
-      error: timedOut && !reply ? "Stopped at the time limit for one message; the user can say continue." : null,
+      error:
+        ranOut && !reply
+          ? timedOut
+            ? "Stopped at the time limit for one message; the user can say continue."
+            : "Stopped at the user's remaining AI token allowance."
+          : null,
       inputTokens,
       outputTokens,
     });

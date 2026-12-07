@@ -29,13 +29,20 @@ function fakeModel() {
   /** Models whose daily limit is spent: refused like Groq refuses them (D69). */
   const exhausted = new Set<string>();
   const asked: string[] = [];
+  /** How many tools each request offered, so a "answer now" turn can be told apart. */
+  const offered: number[] = [];
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
     req.on("end", () => {
       requests++;
-      const request = JSON.parse(body || "{}") as { model?: string; messages?: { role: string }[] };
+      const request = JSON.parse(body || "{}") as {
+        model?: string;
+        messages?: { role: string; content?: unknown }[];
+        tools?: unknown[];
+      };
       asked.push(request.model ?? "");
+      offered.push(request.tools?.length ?? 0);
       if (exhausted.has(request.model ?? "")) {
         const message = `Rate limit reached for model \`${request.model}\` on tokens per day (TPD): Limit 200000, Used 199990, Requested 900. Please try again in 7m26.4s.`;
         res.writeHead(429, { "Content-Type": "application/json", "retry-after": "447", "x-should-retry": "false" });
@@ -43,7 +50,13 @@ function fakeModel() {
         return;
       }
       // The runner may add a system note after the results (D65's lookups left), so skip those.
-      const answered = request.messages?.findLast((message) => message.role !== "system")?.role === "tool";
+      // A last turn has its tool history flattened (`flattenToolHistory`), so the result
+      // arrives as a user message rather than a tool one — a real model sees a result
+      // either way and answers, and so does this one.
+      const last = request.messages?.findLast((message) => message.role !== "system");
+      const answered =
+        last?.role === "tool" ||
+        (typeof last?.content === "string" && last.content.startsWith("[Result of "));
       const chunk = (delta: object, finish: string | null, usage?: object) =>
         `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: "fake", choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`;
       res.writeHead(200, { "Content-Type": "text/event-stream" });
@@ -61,10 +74,12 @@ function fakeModel() {
     server,
     exhausted,
     asked,
+    offered,
     count: () => requests,
     reset: () => {
       requests = 0;
       asked.length = 0;
+      offered.length = 0;
     },
   };
 }
@@ -84,7 +99,7 @@ async function main() {
   const [user] = await db.select().from(users).orderBy(asc(users.id)).limit(1);
   const [agent] = await db.insert(agents).values({ userId: user.id, name: "Deadline check (temporary)" }).returning();
 
-  const turn = async (deadlineAt?: number) => {
+  const turn = async (deadlineAt?: number, tokenCeiling?: number | null) => {
     model.reset();
     const notes: string[] = [];
     const tools: string[] = [];
@@ -100,6 +115,7 @@ async function main() {
         if (event.t === "activity" && event.status === "done") tools.push(event.tool);
       },
       deadlineAt,
+      tokenCeiling,
     });
     const reasons = (await db.select().from(runSteps).where(eq(runSteps.runId, outcome.runId)))
       .filter((s) => s.type === "error")
@@ -127,6 +143,45 @@ async function main() {
     const late = await turn(Date.now() + 1_000);
     check("no model call at all", late.modelCalls === 0, late.modelCalls);
     check("and the same clear note", late.notes.some((n) => n.includes('Send "continue"')), late.notes);
+
+    // The fake model reports 1 prompt + 1 completion token per turn, so a turn costs 2.
+    console.log("\n== The run's token ceiling (D68)");
+    const roomyTokens = await turn(undefined, 100_000);
+    check(
+      "a ceiling far above the run: finishes normally, tools offered",
+      roomyTokens.outcome.status === "succeeded" && roomyTokens.outcome.reply === "It is now." && model.offered[0] > 0,
+      { reply: roomyTokens.outcome.reply, offered: model.offered },
+    );
+    check("…and nothing is logged against the budget", !roomyTokens.reasons.includes("token_budget"), roomyTokens.reasons);
+    check("…and the user isn't warned about tokens they have plenty of", roomyTokens.notes.length === 0, roomyTokens.notes);
+
+    const nearCeiling = await turn(undefined, 500);
+    check(
+      "inside the reserve: every turn is offered no tools, so it answers with what it has",
+      nearCeiling.outcome.status === "succeeded" &&
+        nearCeiling.outcome.reply === "It is now." &&
+        model.offered.every((count) => count === 0),
+      { reply: nearCeiling.outcome.reply, offered: model.offered },
+    );
+    check(
+      "…and says why its tools went quiet, rather than answering inexplicably uninformed",
+      nearCeiling.notes.some((n) => n.includes("low on AI tokens")),
+      nearCeiling.notes,
+    );
+    check(
+      "…once for the run, not once a turn",
+      nearCeiling.notes.filter((n) => n.includes("low on AI tokens")).length === 1,
+      nearCeiling.notes,
+    );
+
+    const spent = await turn(undefined, 2);
+    check("one turn's worth of ceiling: the model is asked once", spent.modelCalls === 1, spent.modelCalls);
+    check("the run stops instead of buying another turn, logged as the budget", spent.reasons.includes("token_budget"), spent.reasons);
+    check("the user is told it stopped, and pointed at their usage", spent.notes.some((n) => n.includes("stopped here") && n.includes("Usage page")), spent.notes);
+    check("it ends as stopped, not failed — the agent didn't break", spent.outcome.status === "cancelled", spent.outcome);
+
+    const noCeiling = await turn(undefined, null);
+    check("no ceiling (an unlimited user): unbounded as before", noCeiling.outcome.status === "succeeded" && !noCeiling.reasons.includes("token_budget"), noCeiling);
 
     // Last: once the main model is resting, it stays resting for this process.
     console.log("\n== The main model's daily limit (D69)");
