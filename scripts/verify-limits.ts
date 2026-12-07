@@ -77,6 +77,9 @@ async function main() {
 
     const fine = tb.judgeTokenBudget({ ...base, monthTokens: 20_000, dayRuns: [{ startedAt: hoursAgo(2), tokens: 5_000 }] });
     check("under both limits: allowed", fine.ok, fine);
+    // The run ceiling the runner is given (D68): the nearer of the two limits, so one run
+    // can't spend a month's allowance and leave only the next one to be refused.
+    check("…and the run's ceiling is the nearer limit (day: 25,000)", fine.ok && fine.remaining === 25_000, fine);
 
     const month = tb.judgeTokenBudget({ ...base, monthTokens: 100_000, dayRuns: [] });
     check("month used up: refused, says when it resets", !month.ok && month.which === "month" && /100,000 AI tokens.*1 Jan/.test(month.message), month);
@@ -96,6 +99,9 @@ async function main() {
 
     const noDaily = tb.judgeTokenBudget({ ...base, dayLimit: null, monthTokens: 40_000, dayRuns });
     check("daily limit off (0): only the month counts", noDaily.ok, noDaily);
+    check("…so the run's ceiling is what's left of the month", noDaily.ok && noDaily.remaining === 60_000, noDaily);
+    const tight = tb.judgeTokenBudget({ ...base, monthTokens: 99_000, dayRuns: [] });
+    check("nearly out of the month: a small ceiling, still allowed", tight.ok && tight.remaining === 1_000, tight);
 
     check("AI_DAILY_TOKENS_PER_USER: default 30,000", tb.dailyTokenLimit({}) === 30_000);
     check("…0 turns it off", tb.dailyTokenLimit({ AI_DAILY_TOKENS_PER_USER: "0" }) === null);

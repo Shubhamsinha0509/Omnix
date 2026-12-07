@@ -182,10 +182,12 @@ export const runTask = inngest.createFunction(
     });
     if (overBudget) return { skipped: "daily_limit", used: overBudget.used };
 
-    // The user's AI tokens (D68): the same limits a chat message is checked against.
-    const outOfTokens = await step.run("check-token-budget", async () => {
+    // The user's AI tokens (D68): the same limits a chat message is checked against. What
+    // is left over becomes the run's own ceiling, so one unattended run of 25 turns can't
+    // spend the whole month and leave only the next run to be refused.
+    const tokens = await step.run("check-token-budget", async () => {
       const budget = await tokenBudget(user);
-      if (budget.ok) return null;
+      if (budget.ok) return { ok: true as const, remaining: budget.remaining };
 
       await notify({
         userId: user.id,
@@ -195,9 +197,9 @@ export const runTask = inngest.createFunction(
         agentId: agent.id,
         taskId: task.id,
       });
-      return { which: budget.which };
+      return { ok: false as const, which: budget.which };
     });
-    if (outOfTokens) return { skipped: "token_budget", which: outOfTokens.which };
+    if (!tokens.ok) return { skipped: "token_budget", which: tokens.which };
 
     await step.run("mark-task-started", async () => {
       await markTaskStarted(task.id);
@@ -237,6 +239,7 @@ export const runTask = inngest.createFunction(
         if (runEvent.t === "note" && !notes.includes(runEvent.v)) notes.push(runEvent.v);
       },
       durability,
+      tokenCeiling: tokens.remaining,
 
       /**
        * The agent asked permission. Tell the user, then wait — for up to 24 hours, with

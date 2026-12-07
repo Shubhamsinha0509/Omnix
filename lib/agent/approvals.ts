@@ -41,6 +41,12 @@ export type ApprovalResume = {
   toolCalls: number;
   inputTokens: number;
   outputTokens: number;
+  /**
+   * The run's token ceiling (D68), so the resumed turn works inside the allowance the
+   * paused one had rather than starting again with none. Optional: rows stored before the
+   * ceiling existed don't carry it, and read back as "no ceiling".
+   */
+  tokenCeiling?: number | null;
 };
 
 export type PendingApproval = {

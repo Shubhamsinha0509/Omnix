@@ -145,6 +145,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           signal: abort.signal,
           emit,
           deadlineAt,
+          // What's left of the user's allowance bounds this run, not just the next one (D68).
+          tokenCeiling: budget.remaining,
         });
         reply = outcome.reply;
       } catch (error) {

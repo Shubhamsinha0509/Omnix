@@ -16,9 +16,15 @@ import { monthBounds } from "@/lib/usage";
  *   off). Groq's free tier gives the whole site 200,000 tokens a day, so without this one
  *   person could use everyone's day.
  *
- * A run's tokens are written when it finishes, so the run that crosses a limit is allowed
- * to finish (its own caps bound it: iterations, context budget) and the next one is refused.
- * Approvals resuming a run aren't checked: that work was already started and agreed to.
+ * A run's tokens are written when it finishes, so this check alone can only refuse the
+ * *next* run — which would let one background run of 25 turns spend a whole month's
+ * allowance before anything noticed. So the allowance left over (`remaining`) goes to the
+ * runner as the run's own ceiling, and the run stops when it crosses it. A run can still
+ * overshoot by the turn that crossed the line, which is unavoidable: a turn's cost isn't
+ * known until it has been made.
+ *
+ * Approvals resuming a run aren't re-checked: that work was already started and agreed to.
+ * The resumed turn keeps the ceiling the paused one had, carried in the approval row.
  *
  * `AI_UNLIMITED_USERS` (comma-separated emails) skips both: the owner testing the site.
  */
@@ -53,7 +59,17 @@ export type TokenBudgetInput = {
 };
 
 export type TokenBudget =
-  | { ok: true; monthTokens: number; dayTokens: number }
+  | {
+      ok: true;
+      monthTokens: number;
+      dayTokens: number;
+      /**
+       * Tokens the next run may spend before it crosses whichever limit is nearer, or null
+       * when there is none. The runner stops a run at this rather than letting one run
+       * spend a whole month's allowance and only refusing the next one (D68).
+       */
+      remaining: number | null;
+    }
   | { ok: false; which: "month" | "day"; message: string; resetsAt: Date; retryAfterSeconds: number };
 
 /** The decision, without the database: what's been used against what's allowed. */
@@ -97,12 +113,21 @@ export function judgeTokenBudget(input: TokenBudgetInput): TokenBudget {
     };
   }
 
-  return { ok: true, monthTokens, dayTokens };
+  // Both limits are still clear of their ceiling here, so the nearer one is what a run
+  // has to work inside.
+  const monthLeft = monthLimit - monthTokens;
+  const dayLeft = dayLimit === null ? null : dayLimit - dayTokens;
+  return {
+    ok: true,
+    monthTokens,
+    dayTokens,
+    remaining: dayLeft === null ? monthLeft : Math.min(monthLeft, dayLeft),
+  };
 }
 
 /** Reads the user's usage and judges it. */
 export async function tokenBudget(user: Pick<User, "id" | "email">, now = new Date()): Promise<TokenBudget> {
-  if (isUnlimitedUser(user.email)) return { ok: true, monthTokens: 0, dayTokens: 0 };
+  if (isUnlimitedUser(user.email)) return { ok: true, monthTokens: 0, dayTokens: 0, remaining: null };
 
   const { start, next } = monthBounds(now);
   const dayStart = new Date(now.getTime() - DAY_MS);
