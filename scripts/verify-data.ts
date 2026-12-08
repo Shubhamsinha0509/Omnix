@@ -77,6 +77,7 @@ async function main() {
     await db.insert(schema.connections).values({ userId: me.id, provider: "gmail", accountLabel: "me@example.invalid", accessTokenEnc: SECRET_ACCESS, refreshTokenEnc: SECRET_REFRESH, scopes: ["gmail.readonly"] });
     await db.insert(schema.sandboxes).values({ agentId: agent.id, userId: me.id, providerId: "e2b-internal-id" });
     await db.insert(schema.vmUsage).values({ userId: me.id, agentId: agent.id, startedAt: new Date(stamp - 60_000), endedAt: new Date(stamp), seconds: 60 });
+    await db.insert(schema.subscriptions).values({ userId: me.id, planId: "pro", status: "active" });
     const [file] = await db
       .insert(schema.sharedFiles)
       .values({ userId: me.id, agentId: agent.id, runId: run.id, name: "report.csv", sourcePath: "/home/user/report.csv", mimeType: "text/csv", size: 5, data: Buffer.from("a,b\n1") })
@@ -112,6 +113,7 @@ async function main() {
     check("no token value anywhere in the file", !text.includes(SECRET_ACCESS) && !text.includes(SECRET_REFRESH));
     check("VM record without the provider's id", rows("vms").length === 1 && !text.includes("e2b-internal-id"));
     check("VM usage", rows("vmUsage").length === 1);
+    check("the plan they are on", rows("subscription")[0]?.planId === "pro");
     const exportedFile = rows("sharedFiles")[0] ?? {};
     check("shared files listed with a download link, not their bytes", exportedFile.download === `/api/files/${file.id}` && !("data" in exportedFile));
     check("nothing of the other user's", !text.includes(OTHER_MARK) && !text.includes(other.email));

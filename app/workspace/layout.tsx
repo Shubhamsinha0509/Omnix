@@ -8,8 +8,7 @@ import { agents, db } from "@/db";
 import { redirect } from "next/navigation";
 
 import { getCurrentUser, hasOrphanSession } from "@/lib/auth";
-import { MOCK_CURRENT_PLAN_ID } from "@/lib/mock-data";
-import { getPlan } from "@/lib/pricing";
+import { planFor } from "@/lib/billing";
 import { getMonthlyUsage } from "@/lib/usage";
 import { countUnread } from "@/lib/notifications";
 
@@ -27,7 +26,7 @@ const WorkspaceLayout = async ({ children }: { children: React.ReactNode }) => {
 
   // The signed-in user's agents, newest first, for the sidebar — plus how many unread
   // things their agents have left them, which is the badge beside Inbox.
-  const [userAgents, unread, usage] = await Promise.all([
+  const [userAgents, unread, usage, plan] = await Promise.all([
     db
       .select({ id: agents.id, name: agents.name, avatarSeed: agents.avatarSeed })
       .from(agents)
@@ -35,9 +34,8 @@ const WorkspaceLayout = async ({ children }: { children: React.ReactNode }) => {
       .orderBy(desc(agents.createdAt)),
     countUnread(user.id),
     getMonthlyUsage(user.id),
+    planFor(user.id),
   ]);
-
-  const plan = getPlan(MOCK_CURRENT_PLAN_ID);
 
   const shell = {
     agents: userAgents,

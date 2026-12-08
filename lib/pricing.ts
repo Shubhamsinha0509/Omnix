@@ -121,6 +121,15 @@ export function getPlan(id: PlanId): PricingPlan {
   return plan;
 }
 
+/**
+ * True when a stored string still names a plan we have. `subscriptions.plan_id` is text,
+ * so a row can outlive the plan it names; `planIdFor` uses this to fall back to Free
+ * instead of `getPlan` throwing in the middle of every limit check.
+ */
+export function isPlanId(value: string): value is PlanId {
+  return PRICING_PLANS.some((plan) => plan.id === value);
+}
+
 const plural = (n: number, one: string) => (n === 1 ? one : `${one}s`);
 
 /** 100_000 → "100K", 2_000_000 → "2M". */

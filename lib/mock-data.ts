@@ -3,21 +3,15 @@
  *
  * Every export here is a stand-in, typed the way the real data will be, so a screen can
  * switch to a query without changing its markup. Search for "TODO(backend)" to find what
- * each one is waiting on. Nothing in this file is read by the agent runner or the API.
+ * each one is waiting on.
+ *
+ * Nothing here may be imported from `lib/` — a lint rule enforces it. This file was once
+ * the source of a user's plan, which put a hard-coded "free" inside two live limit checks;
+ * a plan now comes from `subscriptions` (lib/billing). Mock data belongs in the screens
+ * that draw it and nowhere else.
  */
 
-import type { PlanId } from "@/lib/pricing";
-
-/**
- * Which plan the signed-in user is on. The plans themselves are real and written down once
- * in lib/pricing.ts (what the landing page shows); usage is real too (lib/usage.ts, from
- * the run log). What's mock is only this: everyone is on Free.
- * TODO(backend): plans, limits and billing (docs/08-roadmap.md, Phase 7). Nothing enforces
- * an allowance yet, and there is no way to change plan.
- */
-export const MOCK_CURRENT_PLAN_ID: PlanId = "free";
-
-/** TODO(backend): invoices come with billing. */
+/** TODO(backend): invoices come with billing, which reads them from the provider. */
 export const MOCK_INVOICES: { id: string; date: string; amount: string }[] = [];
 
 /**

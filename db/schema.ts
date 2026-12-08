@@ -509,6 +509,41 @@ export const rateLimits = pgTable("rate_limits", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
+/**
+ * Which plan a user is on (lib/pricing.ts), and so what they are allowed.
+ *
+ * One row per user, and **no row means Free** — nothing had to be backfilled when this
+ * arrived, and signing up still writes nothing here. Only a user who has been put on a
+ * paid plan has a row at all.
+ *
+ * `planFor()` in lib/billing is the only thing that reads this, and the limits that
+ * enforce an allowance (tokens in lib/token-budget.ts, VM time in lib/vm-usage.ts) go
+ * through it rather than naming a plan themselves — which is what they used to do, against
+ * a hard-coded "free".
+ *
+ * Payments don't exist yet (docs/08-roadmap.md Phase 7). Until they do, a row is written
+ * by hand; the payment provider's own customer and subscription ids arrive with them.
+ */
+export const subscriptions = pgTable("subscriptions", {
+  userId: integer("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  // A `PlanId` from lib/pricing.ts. Text, not a Postgres enum, so adding a plan needs no
+  // migration — and a row naming a plan we have since removed reads as Free (`planIdFor`).
+  planId: text("plan_id").notNull().default("free"),
+  status: text("status", { enum: ["active", "past_due", "canceled"] })
+    .notNull()
+    .default("active"),
+  /**
+   * When the period that has been paid for ends. A cancelled subscription keeps its plan
+   * until this instant and reads as Free after it, which is what the pricing page promises
+   * ("You keep your plan until the end of the period you paid for, then move to Free").
+   */
+  currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 /** Postgres `bytea`: raw bytes, read and written as a Node Buffer. */
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => "bytea",
@@ -566,3 +601,5 @@ export type McpClient = typeof mcpClients.$inferSelect;
 export type McpFlow = typeof mcpFlows.$inferSelect;
 export type McpToolCache = typeof mcpToolCache.$inferSelect;
 export type SandboxRow = typeof sandboxes.$inferSelect;
+export type Subscription = typeof subscriptions.$inferSelect;
+export type NewSubscription = typeof subscriptions.$inferInsert;

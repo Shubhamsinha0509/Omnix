@@ -7,8 +7,9 @@ import { PageWrap } from "@/components/custom/design/HeroWash";
 import { UsageMeter } from "@/components/custom/design/UsageMeter";
 import { AgentAvatar } from "@/components/custom/workspace/AgentAvatar";
 import { getCurrentUser } from "@/lib/auth";
-import { MOCK_CURRENT_PLAN_ID, MOCK_INVOICES } from "@/lib/mock-data";
-import { PRICING_PLANS, getPlan, type PlanAllowances } from "@/lib/pricing";
+import { planFor } from "@/lib/billing";
+import { MOCK_INVOICES } from "@/lib/mock-data";
+import { PRICING_PLANS, type PlanAllowances } from "@/lib/pricing";
 import { getMonthlyUsage } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 
@@ -30,15 +31,14 @@ function scheduledTasks(allowance: PlanAllowances["scheduledTasks"]) {
 /**
  * Usage & billing (design/reference/17-usage-billing.html). Usage is real, from the run
  * log; the plans and their allowances are the same ones the landing page shows
- * (lib/pricing.ts). Which plan you're on, upgrades and invoices are still mock
- * (MOCK_CURRENT_PLAN_ID, MOCK_INVOICES in lib/mock-data.ts).
+ * (lib/pricing.ts), and which plan you're on is the one in `subscriptions` (`planFor`).
+ * Upgrades and invoices are still mock (MOCK_INVOICES in lib/mock-data.ts).
  */
 export default async function UsagePage() {
   const user = await getCurrentUser();
   if (!user) return null;
-  const usage = await getMonthlyUsage(user.id);
+  const [usage, current] = await Promise.all([getMonthlyUsage(user.id), planFor(user.id)]);
 
-  const current = getPlan(MOCK_CURRENT_PLAN_ID);
   const allowances = current.allowances;
   const percent = Math.min(100, (usage.tokens / allowances.tokensPerMonth) * 100);
   const top = usage.byAgent[0]?.tokens ?? 0;
@@ -161,7 +161,11 @@ export default async function UsagePage() {
         <h2 className="text-h2 font-semibold">Invoices</h2>
         <div className="rounded-lg border bg-card p-6 text-center">
           <p className="text-muted-foreground">
-            {MOCK_INVOICES.length === 0 ? "No invoices yet. You’re on the free plan." : null}
+            {MOCK_INVOICES.length === 0
+              ? current.id === "free"
+                ? "No invoices yet. You’re on the free plan."
+                : "No invoices yet."
+              : null}
           </p>
         </div>
       </section>

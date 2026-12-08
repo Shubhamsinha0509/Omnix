@@ -17,10 +17,10 @@ single-developer deployment.
 |---|---|---|---|---|
 | R-01 | Sandbox has unrestricted outbound internet | Security / abuse | **Critical** | CONFIRMED |
 | R-02 | Sandbox accepts unauthenticated inbound traffic | Security | **Critical** | CONFIRMED |
-| R-03 | `MOCK_CURRENT_PLAN_ID` wired into live enforcement | Architecture / commercial | **Critical** | CONFIRMED |
+| R-03 | `MOCK_CURRENT_PLAN_ID` wired into live enforcement | Architecture / commercial | **Critical** | **FIXED** |
 | R-04 | Module-level mutable state shared across tenants | Architecture | High | CONFIRMED |
 | R-05 | `approvals.resume` holds private content with no sweep | Privacy | High | CONFIRMED |
-| R-06 | Token budget enforced pre-flight only | Cost | High | CONFIRMED |
+| R-06 | Token budget enforced pre-flight only | Cost | High | **FIXED** |
 | R-07 | Every live third-party path is unverified | Reliability | **Critical** | CONFIRMED (by absence) |
 | R-08 | Single static encryption key, no rotation path | Security | High | CONFIRMED |
 | R-09 | No error aggregation in production | Operability | High | CONFIRMED |
@@ -132,7 +132,12 @@ disk. Treat any secret that enters a chat transcript as rotated-on-principle.
 
 ## Architectural problems
 
-### R-03 — `MOCK_CURRENT_PLAN_ID` wired into live enforcement — CRITICAL, CONFIRMED
+### R-03 — `MOCK_CURRENT_PLAN_ID` wired into live enforcement — CRITICAL, FIXED
+
+> **Fixed.** A plan now comes from a `subscriptions` row through `planFor()` in
+> `lib/billing`, and an ESLint rule stops `lib/` importing mock data again. The screens
+> that show an allowance read the same function, so a meter and a limit cannot disagree.
+> The original finding is kept below as the record of why.
 
 `lib/mock-data.ts` exports a hard-coded `MOCK_CURRENT_PLAN_ID: PlanId = "free"`. Its own
 header says "Nothing in this file is read by the agent runner or the API". That is no longer
@@ -307,7 +312,11 @@ matter well before a thousand.
 
 ## Cost and commercial risks
 
-### R-06 — Token budget enforced pre-flight only — High, CONFIRMED
+### R-06 — Token budget enforced pre-flight only — High, FIXED
+
+> **Fixed.** A run now carries the user's remaining allowance as its own ceiling and stops
+> when it crosses it, with a reserve kept back so it can still answer. Overshoot is bounded
+> to the turn that crossed the line. The original finding is kept below as the record of why.
 
 `tokenBudget()` is checked before a chat message and before a background run. `runs.input_tokens`
 and `output_tokens` are written when the run **finishes** - a trade-off the file's own comment
