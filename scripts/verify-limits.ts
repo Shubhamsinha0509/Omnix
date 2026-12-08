@@ -28,7 +28,7 @@ async function main() {
   const { rateLimit, RATE_LIMITS } = await import("@/lib/rate-limit");
   const usage = await import("@/lib/vm-usage");
   const vmLib = await import("@/lib/sandbox");
-  const { db, users, agents, rateLimits, runs, vmUsage } = await import("@/db");
+  const { db, users, agents, rateLimits, runs, vmUsage, subscriptions } = await import("@/db");
   const { asc, eq, like, and, gte } = await import("drizzle-orm");
 
   const [user] = await db.select().from(users).orderBy(asc(users.id)).limit(1);
@@ -109,6 +109,36 @@ async function main() {
     check("…nonsense keeps the default", tb.dailyTokenLimit({ AI_DAILY_TOKENS_PER_USER: "lots" }) === 30_000);
     check("AI_UNLIMITED_USERS matches emails, any case and spacing", tb.isUnlimitedUser("Owner@Example.com", { AI_UNLIMITED_USERS: "a@b.c, owner@example.com" }));
     check("…and no one else", !tb.isUnlimitedUser("other@example.com", { AI_UNLIMITED_USERS: "owner@example.com" }));
+
+    console.log("\n== Which plan a user is on");
+    const billing = await import("@/lib/billing");
+    const soon = new Date(Date.now() + 7 * 86_400_000);
+    const past = new Date(Date.now() - 7 * 86_400_000);
+    check("no row at all is Free", billing.planIdFor(undefined) === "free");
+    check("an active row is its plan", billing.planIdFor({ planId: "pro", status: "active", currentPeriodEnd: soon }) === "pro");
+    check("cancelled keeps the plan to the end of the paid period", billing.planIdFor({ planId: "pro", status: "canceled", currentPeriodEnd: soon }) === "pro");
+    check("…and is Free once that has passed", billing.planIdFor({ planId: "pro", status: "canceled", currentPeriodEnd: past }) === "free");
+    check("…and with no period at all", billing.planIdFor({ planId: "pro", status: "canceled", currentPeriodEnd: null }) === "free");
+    check("a payment that hasn't gone through falls back to Free allowances", billing.planIdFor({ planId: "power", status: "past_due", currentPeriodEnd: soon }) === "free");
+    const quietWarn = console.warn;
+    console.warn = () => {};
+    check("a plan we no longer have reads as Free rather than throwing", billing.planIdFor({ planId: "enterprise", status: "active", currentPeriodEnd: soon }) === "free");
+    console.warn = quietWarn;
+
+    // From the database: the limits read the user's own plan, not a hard-coded one (R-03).
+    check("by default this user is on Free", (await billing.planFor(user.id)).id === "free");
+    const freeVmAllowance = await usage.vmAllowanceSeconds(user.id);
+    await db.insert(subscriptions).values({ userId: user.id, planId: "pro" }).onConflictDoUpdate({ target: subscriptions.userId, set: { planId: "pro", status: "active" } });
+    try {
+      // planFor is React-cached per render; outside one it calls through, so this re-reads.
+      const pro = await billing.planFor(user.id);
+      check("a row moves them to Pro", pro.id === "pro", pro.id);
+      check("the VM allowance follows the plan, not a constant", (await usage.vmAllowanceSeconds(user.id)) === pro.allowances.vmMinutesPerMonth * 60 && freeVmAllowance !== (await usage.vmAllowanceSeconds(user.id)), { freeVmAllowance });
+      const onPro = await tb.tokenBudget(user);
+      check("and so does the monthly token allowance", onPro.ok || /2,000,000/.test(onPro.message), onPro);
+    } finally {
+      await db.delete(subscriptions).where(eq(subscriptions.userId, user.id));
+    }
 
     // From the database: a run's tokens count, for this user only.
     const savedUnlimited = process.env.AI_UNLIMITED_USERS;

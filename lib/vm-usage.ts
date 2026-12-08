@@ -1,20 +1,20 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 
 import { db, sandboxes, vmUsage } from "@/db";
-import { MOCK_CURRENT_PLAN_ID } from "@/lib/mock-data";
-import { getPlan } from "@/lib/pricing";
+import { planFor } from "@/lib/billing";
 
 /**
  * VM time per month, against the plan's allowance (lib/pricing.ts). A month is a calendar
  * month in UTC; a stretch counts in the month it ended, and a VM running right now counts
  * up to this moment.
  *
- * Which plan a user is on is still mock (`MOCK_CURRENT_PLAN_ID`) until billing exists.
+ * The allowance is the user's own plan's (`planFor`). It used to be a hard-coded "free"
+ * for everybody.
  */
 
 /** The user's plan allowance in seconds. */
-export function vmAllowanceSeconds(_userId: number) {
-  return getPlan(MOCK_CURRENT_PLAN_ID).allowances.vmMinutesPerMonth * 60;
+export async function vmAllowanceSeconds(userId: number) {
+  return (await planFor(userId)).allowances.vmMinutesPerMonth * 60;
 }
 
 export function monthStart(now = new Date()) {
@@ -59,8 +59,10 @@ export async function vmSecondsThisMonth(userId: number, now = new Date()) {
 export type VmBudget = { usedSeconds: number; allowanceSeconds: number; leftSeconds: number; resetsAt: Date };
 
 export async function vmBudget(userId: number): Promise<VmBudget> {
-  const allowanceSeconds = vmAllowanceSeconds(userId);
-  const usedSeconds = await vmSecondsThisMonth(userId);
+  const [allowanceSeconds, usedSeconds] = await Promise.all([
+    vmAllowanceSeconds(userId),
+    vmSecondsThisMonth(userId),
+  ]);
   return {
     usedSeconds,
     allowanceSeconds,

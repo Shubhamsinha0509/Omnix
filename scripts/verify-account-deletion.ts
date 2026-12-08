@@ -42,6 +42,7 @@ async function main() {
     sandboxes: schema.sandboxes,
     vm_usage: schema.vmUsage,
     shared_files: schema.sharedFiles,
+    subscriptions: schema.subscriptions,
   } as const;
   const othersCount = async (userId: number) => {
     const out: Record<string, number> = {};
@@ -87,6 +88,7 @@ async function main() {
     userId: user.id, agentId: agent.id, runId: run.id, name: "a.csv", sourcePath: "/home/user/a.csv",
     mimeType: "text/csv", size: 3, data: Buffer.from("a,b"),
   });
+  await db.insert(schema.subscriptions).values({ userId: user.id, planId: "pro", status: "active" });
   await db.insert(schema.rateLimits).values({ key: `chatPerMinute:${user.id}:0`, count: 1, expiresAt: new Date(Date.now() + 60_000) });
 
   console.log("\n== Delete");

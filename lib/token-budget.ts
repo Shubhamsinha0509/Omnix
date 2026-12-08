@@ -1,8 +1,7 @@
 import { and, asc, eq, gte, sql } from "drizzle-orm";
 
 import { db, runs, type User } from "@/db";
-import { MOCK_CURRENT_PLAN_ID } from "@/lib/mock-data";
-import { getPlan } from "@/lib/pricing";
+import { planFor } from "@/lib/billing";
 import { monthBounds } from "@/lib/usage";
 
 /**
@@ -11,7 +10,8 @@ import { monthBounds } from "@/lib/usage";
  *
  * Two limits, from the run log (input + output tokens per run, as the Usage page counts them):
  *
- * - **Month:** the plan's `tokensPerMonth` (lib/pricing.ts). The plan is still mock.
+ * - **Month:** the plan's `tokensPerMonth` (lib/pricing.ts), for whichever plan the user
+ *   is actually on (`planFor`).
  * - **Day:** a rolling 24 hours, `AI_DAILY_TOKENS_PER_USER` (default 30,000; 0 turns it
  *   off). Groq's free tier gives the whole site 200,000 tokens a day, so without this one
  *   person could use everyone's day.
@@ -133,7 +133,7 @@ export async function tokenBudget(user: Pick<User, "id" | "email">, now = new Da
   const dayStart = new Date(now.getTime() - DAY_MS);
   const tokens = sql<number>`(${runs.inputTokens} + ${runs.outputTokens})::int`;
 
-  const [[month], day] = await Promise.all([
+  const [[month], day, plan] = await Promise.all([
     db
       .select({ total: sql<number>`coalesce(sum(${runs.inputTokens} + ${runs.outputTokens}), 0)::int` })
       .from(runs)
@@ -143,12 +143,13 @@ export async function tokenBudget(user: Pick<User, "id" | "email">, now = new Da
       .from(runs)
       .where(and(eq(runs.userId, user.id), gte(runs.startedAt, dayStart)))
       .orderBy(asc(runs.startedAt)),
+    planFor(user.id),
   ]);
 
   return judgeTokenBudget({
     now,
     monthTokens: Number(month?.total ?? 0),
-    monthLimit: getPlan(MOCK_CURRENT_PLAN_ID).allowances.tokensPerMonth,
+    monthLimit: plan.allowances.tokensPerMonth,
     monthResetsAt: next,
     dayRuns: day.map((run) => ({ startedAt: run.startedAt, tokens: Number(run.tokens) })),
     dayLimit: dailyTokenLimit(),

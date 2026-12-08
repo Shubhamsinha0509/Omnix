@@ -2,11 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 
 import { agentTools, agents, db } from "@/db";
 import { deleteOwnedConversation, getOwnedAgent } from "@/lib/agents";
 import { getCurrentUser } from "@/lib/auth";
+import { planFor } from "@/lib/billing";
 import { getConnection } from "@/lib/integrations/connections";
 import { destroySandbox, hasSandboxKey, vmSetupNotice } from "@/lib/sandbox";
 import { TOOLS, isNativeTool, type ToolDefinition } from "@/lib/tools";
@@ -64,6 +65,21 @@ export async function createAgent(
 
   const checked = validate(input);
   if ("error" in checked) return checked;
+
+  // The plan's agent allowance. Shown on the usage page since the plans were written
+  // down; nothing checked it until now, so Free could hold fifty agents.
+  const [plan, [owned]] = await Promise.all([
+    planFor(user.id),
+    db.select({ total: count() }).from(agents).where(eq(agents.userId, user.id)),
+  ]);
+  const allowance = plan.allowances.agents;
+  if ((owned?.total ?? 0) >= allowance) {
+    return {
+      error:
+        `Your ${plan.name} plan covers ${allowance} agent${allowance === 1 ? "" : "s"}, and you have ` +
+        `${owned.total}. Delete one you aren't using, or upgrade for more.`,
+    };
+  }
 
   let agentId: string;
   try {

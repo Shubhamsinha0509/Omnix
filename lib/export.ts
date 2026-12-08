@@ -13,6 +13,7 @@ import {
   runs,
   sandboxes,
   sharedFiles,
+  subscriptions,
   tasks,
   users,
   vmUsage,
@@ -127,6 +128,9 @@ function sections(userId: number): [string, Pager][] {
       db.select(sandboxColumns).from(sandboxes).where(eq(sandboxes.userId, userId)).orderBy(asc(sandboxes.agentId)).limit(limit).offset(offset)],
     ["vmUsage", (offset, limit) =>
       db.select().from(vmUsage).where(eq(vmUsage.userId, userId)).orderBy(asc(vmUsage.startedAt), asc(vmUsage.id)).limit(limit).offset(offset)],
+    // At most one row, and only for an account that has been put on a paid plan.
+    ["subscription", (offset, limit) =>
+      db.select().from(subscriptions).where(eq(subscriptions.userId, userId)).limit(limit).offset(offset)],
     ["sharedFiles", async (offset, limit) =>
       (
         await db
