@@ -200,7 +200,7 @@ back, but the fallback has only been exercised as far as the auth wall.
 - [x] Switch to `drizzle-kit generate` + `migrate` (D58: `drizzle/0000_baseline.sql`; this database baselined on 2026-11-26)
 - [x] Request time limits: `maxDuration` and a chat-turn deadline (D58)
 - [x] CI on every push and pull request: lint, types, build, migrations on a fresh Postgres and the `verify:*` checks that need no secrets (D59, `.github/workflows/ci.yml`)
-- [ ] Production deployment, monitoring, error tracking
+- [ ] Production deployment, monitoring, error tracking. Error tracking is built: Sentry, on when `NEXT_PUBLIC_SENTRY_DSN` is set (`lib/sentry.ts`), covering server and edge requests, the browser, crashed pages and Inngest background runs; checked locally against a stand-in endpoint. Deployment is still to do ([docs/13-deploy.md](13-deploy.md))
 
 ## Later
 

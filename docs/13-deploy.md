@@ -113,6 +113,8 @@ Google allows several redirect URIs, so the same OAuth client can serve both.
 | `E2B_API_KEY` | same as local | Spends the one-time credit while VMs run |
 | `INNGEST_EVENT_KEY` / `INNGEST_SIGNING_KEY` | set by the Inngest integration | Step 6 |
 | `RESEND_API_KEY` / `EMAIL_FROM` | optional | Only to also email task results |
+| `NEXT_PUBLIC_SENTRY_DSN` | from your Sentry project | Error tracking (free plan). Unset, nothing is reported; set it, then redeploy |
+| `SENTRY_AUTH_TOKEN` / `SENTRY_ORG` / `SENTRY_PROJECT` | optional | Uploads source maps at build time so stack traces show the real code |
 
 **Leave out:** `INNGEST_DEV`, `AI_BASE_URL`, and `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` (with
 both keys set, Groq is used anyway, but there's no reason to ship an unused key).
