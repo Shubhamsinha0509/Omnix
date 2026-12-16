@@ -70,11 +70,13 @@ Google allows several redirect URIs, so the same OAuth client can serve both.
 3. **Authorized redirect URIs:** add both
    - `https://omnix-xxxx.vercel.app/api/auth/callback/google` (sign-in)
    - `https://omnix-xxxx.vercel.app/api/connections/gmail/callback` (connecting Gmail)
-4. **OAuth consent screen → Audience.** While the app is in **Testing**, only the test users
-   listed there can sign in with Google or connect Gmail. Sign-in with GitHub works for anyone.
-   - To show the demo to a few people: add their Google accounts as test users.
-   - Gmail's scopes are Google **restricted scopes**: opening Gmail access to the public needs
-     Google's verification, which a demo doesn't need.
+4. **Audience** (Google Auth Platform). What **Testing** status limits
+   ([Google's rules](https://support.google.com/cloud/answer/15549945)):
+   - **Signing in with Google works for anyone.** It asks only for `openid email profile`, which
+     Google exempts from the test-user list.
+   - **Connecting Gmail works only for listed test users** (up to 100), and they have to reconnect
+     every 7 days. Gmail's scopes are Google **restricted scopes**. For a demo, add people's Google
+     accounts as test users; opening Gmail to the public needs Google's verification.
 
 ### 6. Background jobs: Inngest Cloud
 
