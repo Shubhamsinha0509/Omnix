@@ -5,6 +5,7 @@ import { db, sharedFiles } from "@/db";
 import { fileHref } from "@/lib/file-links";
 import { FILE_LIMITS, countRunFiles, mimeFor, safeName } from "@/lib/files";
 import { sandboxForTool, waitForSetup } from "@/lib/sandbox";
+import { VM_ALLOWED_HOSTS, isAllowedHost } from "@/lib/sandbox/network";
 import type { ToolContext, ToolDefinition, ToolResult } from "./types";
 
 /**
@@ -340,6 +341,14 @@ export const sandboxOpenBrowser: ToolDefinition = {
       return { error: `"${String(args.url)}" isn't a web address.` };
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") return { error: "Only http and https pages can be opened." };
+    // The VM would show a connection error; say why instead (D70).
+    if (!ctx.agent.vmOpenInternet && !isAllowedHost(url.hostname)) {
+      return {
+        error:
+          `Your VM can't reach ${url.hostname}: it is limited to ${VM_ALLOWED_HOSTS.join(", ")}. ` +
+          "Read the page with web.fetch instead, or tell the user they can give this agent the open internet in Settings → Isolated VM.",
+      };
+    }
 
     const got = await vmFor(ctx);
     if ("error" in got) return got;

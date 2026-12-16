@@ -61,8 +61,13 @@ export function userUrls(texts: string[]) {
 export function egressCheck(
   toolKey: string,
   args: Record<string, unknown>,
-  context: { privateAccess: boolean; userUrls: Set<string> },
+  context: { privateAccess: boolean; openInternet?: boolean; userUrls: Set<string> },
 ): string | null {
+  // A VM on the open internet could be used against other sites, so a person approves
+  // each program (D70). Without it the VM reaches only the allow-list (lib/sandbox/network.ts).
+  if (context.openInternet && CODE_TOOLS.has(toolKey) && !context.privateAccess) {
+    return "This agent's VM is on the open internet, so every program asks first.";
+  }
   if (!context.privateAccess) return null;
 
   if (CODE_TOOLS.has(toolKey)) {

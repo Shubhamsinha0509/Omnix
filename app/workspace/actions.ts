@@ -9,7 +9,7 @@ import { deleteOwnedConversation, getOwnedAgent } from "@/lib/agents";
 import { getCurrentUser } from "@/lib/auth";
 import { planFor } from "@/lib/billing";
 import { getConnection } from "@/lib/integrations/connections";
-import { destroySandbox, hasSandboxKey, vmSetupNotice } from "@/lib/sandbox";
+import { applyVmNetwork, destroySandbox, hasSandboxKey, vmSetupNotice } from "@/lib/sandbox";
 import { TOOLS, isNativeTool, type ToolDefinition } from "@/lib/tools";
 import { AVATAR_SEED_PATTERN } from "@/lib/avatars";
 import { MAX_AGENT_INSTRUCTIONS, MAX_AGENT_NAME } from "@/lib/agent-limits";
@@ -197,7 +197,7 @@ export async function deleteConversation(agentId: string, conversationId: string
  */
 export async function setAgentVm(
   agentId: string,
-  input: { enabled: boolean; trustCode: boolean },
+  input: { enabled: boolean; trustCode: boolean; openInternet?: boolean },
 ): Promise<ActionResult> {
   const user = await getCurrentUser();
   if (!user) return { error: "You need to be signed in." };
@@ -229,6 +229,25 @@ export async function setAgentVm(
   } catch (error) {
     console.error("Failed to save the agent's VM setting:", error);
     return { error: "Couldn't save that. Please try again." };
+  }
+
+  // The open internet (D70). Narrowing it reaches a running VM before the setting says so,
+  // widening it after: a failure in between always leaves the VM the stricter of the two.
+  if (input.openInternet !== undefined && input.openInternet !== agent.vmOpenInternet) {
+    const saveSetting = () =>
+      db.update(agents).set({ vmOpenInternet: input.openInternet }).where(eq(agents.id, agent.id));
+    try {
+      if (input.openInternet) {
+        await saveSetting();
+        await applyVmNetwork(user.id, agent.id, true);
+      } else {
+        await applyVmNetwork(user.id, agent.id, false);
+        await saveSetting();
+      }
+    } catch (error) {
+      console.error("Failed to change the VM's internet access:", error);
+      return { error: "Couldn't change the VM's internet access. Please try again." };
+    }
   }
 
   // The drawer lives on the chat page; the Tasks and settings pages show it too.

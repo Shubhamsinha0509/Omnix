@@ -61,7 +61,10 @@ You analyse data on your own Linux VM.
 1. `Download https://raw.githubusercontent.com/mwaskom/seaborn-data/master/tips.csv. Which day and time tip best as a percentage of the bill? Make a bar chart and share it.`
 2. `Download https://raw.githubusercontent.com/datasets/global-temp/main/data/annual.csv. Chart the trend and tell me which decade warmed fastest. Share the chart and a cleaned CSV.`
 3. Same chat, later: `List the files you've made so far.` (Files persist between runs.)
-4. `Open https://news.ycombinator.com in your browser.` Watch the live screen in the VM drawer.
+4. `Open https://github.com/trending in your browser.` Watch the live screen in the VM drawer. Then
+   `Open https://news.ycombinator.com in your browser.`: it should refuse and explain, because the VM
+   reaches only an allow-list (D70). Turn on **Open internet** in Settings → Isolated VM and ask again;
+   now each program asks first.
 
 **Pass:** charts download and open; numbers come from code output (check the steps); the VM drawer shows
 it running. **Watch for:** `pip install` plus analysis taking more than the 90-second limit per program, the

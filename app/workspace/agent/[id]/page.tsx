@@ -134,6 +134,7 @@ export default async function AgentPage({ params, searchParams }: Props) {
         name: agent.name,
         avatarSeed: agent.avatarSeed,
         instructions: agent.instructions,
+        vmOpenInternet: agent.vmOpenInternet,
       }}
       conversations={chats}
       initialConversationId={activeId}

@@ -84,7 +84,7 @@ const stamp = (message: ChatMessage, key: string): Record<string, number> | unde
     : { ...message.times, [key]: Date.now() };
 
 type Props = {
-  agent: { id: string; name: string; avatarSeed: string; instructions: string };
+  agent: { id: string; name: string; avatarSeed: string; instructions: string; vmOpenInternet: boolean };
   conversations: ConversationSummary[];
   initialConversationId: string | null;
   initialMessages: ChatMessage[];

@@ -222,6 +222,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunOutcome> {
           ? {
               maxSteps: maxIterations,
               canShare: tools.some(({ tool }) => tool.key === "sandbox.share_file"),
+              openInternet: agent.vmOpenInternet,
               task:
                 options.taskId && options.taskName ? { id: options.taskId, name: options.taskName } : null,
             }
@@ -400,6 +401,7 @@ async function drive(options: DriveOptions): Promise<RunOutcome> {
   // did the user write themselves. Only user messages count, never tool results or replies.
   const egress = {
     privateAccess: hasPrivateAccess(options.tools),
+    openInternet: agent.vmOpenInternet,
     userUrls: userUrls(
       messages
         .filter((message) => message.role === "user" && typeof message.content === "string")
@@ -1161,7 +1163,7 @@ type ExecuteCallArgs = {
   emit: (event: RunEvent) => void;
   log: StepLogger;
   /** What the exfiltration guard needs (lib/agent/egress.ts, D54). */
-  egress: { privateAccess: boolean; userUrls: Set<string> };
+  egress: { privateAccess: boolean; openInternet: boolean; userUrls: Set<string> };
   /** Time this request has left (D58); the tool gets no more than that. */
   timeLeftMs: number;
 };
