@@ -7,20 +7,19 @@ import { buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AgentAvatar } from "@/components/custom/workspace/AgentAvatar";
 import { cn } from "@/lib/utils";
-import type { MockTemplate } from "@/lib/mock-data";
+import type { AgentTemplate } from "@/lib/templates";
 
-const CATEGORIES = ["All", "Email", "Research", "Engineering", "Productivity", "Sales"] as const;
-
-/** The category tabs and template cards of 16-marketplace. */
-export function TemplateGrid({ templates }: { templates: MockTemplate[] }) {
-  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("All");
+/** The category tabs and template cards of 16-marketplace. Tabs are the categories in use. */
+export function TemplateGrid({ templates }: { templates: AgentTemplate[] }) {
+  const categories = ["All", ...new Set(templates.map((template) => template.category))];
+  const [category, setCategory] = useState("All");
   const shown = templates.filter((template) => category === "All" || template.category === category);
 
   return (
     <>
-      <Tabs value={category} onValueChange={(value) => setCategory(value as typeof category)} className="max-w-full self-start">
+      <Tabs value={category} onValueChange={(value) => setCategory(String(value))} className="max-w-full self-start">
         <TabsList aria-label="Category">
-          {CATEGORIES.map((name) => (
+          {categories.map((name) => (
             <TabsTrigger key={name} value={name}>
               {name}
             </TabsTrigger>
@@ -42,10 +41,10 @@ export function TemplateGrid({ templates }: { templates: MockTemplate[] }) {
             </div>
             <p className="flex-1 text-body-s text-muted-foreground">{template.description}</p>
             <div className="flex flex-wrap gap-1.5">
-              {template.tools.map((tool) => (
-                <code key={tool} className="rounded-[6px] bg-muted px-1.5 py-0.5 font-mono text-caption text-muted-foreground">
-                  {tool}
-                </code>
+              {template.uses.map((use) => (
+                <span key={use} className="rounded-[6px] bg-muted px-1.5 py-0.5 text-caption font-medium text-muted-foreground">
+                  {use}
+                </span>
               ))}
             </div>
             <Link

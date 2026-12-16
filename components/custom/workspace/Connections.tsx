@@ -44,8 +44,6 @@ export type IntegrationView = {
   toolsState?: { fetchedAt: string | null; error: string | null; stale: boolean } | null;
   docsUrl?: string;
   beta?: boolean;
-  /** True while the app is only a design (lib/mock-data.ts). */
-  mock?: boolean;
 };
 
 type Props = {
@@ -224,7 +222,7 @@ export default function Connections({ integrations, encryptionReady }: Props) {
                   ) : (
                     <>
                       <span className="text-caption font-medium text-muted-foreground">
-                        {integration.mock ? "Coming soon" : "Not connected"}
+                        Not connected
                       </span>
                       {integration.beta && <Badge variant="warn">Beta</Badge>}
                     </>

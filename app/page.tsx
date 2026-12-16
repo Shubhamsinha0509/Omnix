@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { getServerSession } from "next-auth";
-import { CalendarDays, FileText, Layers, Mail, MessageSquare } from "lucide-react";
+import { FileText, Globe, Layers, Mail, SquareTerminal } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
 import { HeroWash } from "@/components/custom/design/HeroWash";
-import { Pricing } from "@/components/custom/marketing/Pricing";
 import { RunStepRow } from "@/components/custom/design/RunStepRow";
 import { Logo } from "@/components/custom/shell/Logo";
 import { ThemeToggle } from "@/components/custom/shell/ThemeToggle";
@@ -13,24 +12,21 @@ import { authOptions } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { label: "Features", href: "#how" },
   { label: "How it works", href: "#how" },
   { label: "Integrations", href: "#tools" },
-  { label: "Pricing", href: "#pricing" },
-  { label: "Docs", href: "#how" },
 ];
 
 const TOOLS = [
   { label: "Gmail", icon: Mail },
-  { label: "Slack", icon: MessageSquare },
   { label: "Notion", icon: FileText },
   { label: "Jira", icon: Layers },
-  { label: "Calendar", icon: CalendarDays },
+  { label: "Web search", icon: Globe },
+  { label: "Python on a VM", icon: SquareTerminal },
 ];
 
 const STEPS = [
   { title: "Create an agent", text: "Name it, pick a blob, and write what it should do in plain words." },
-  { title: "Connect your tools", text: "Gmail, Slack, Notion and Jira. You choose which actions it may take." },
+  { title: "Connect your tools", text: "Gmail, Notion and Jira, plus web search. You choose which actions it may take." },
   {
     title: "Run it now or on a schedule",
     text: "Chat with it, or let it run each morning on its own VM and report back.",
@@ -107,8 +103,8 @@ export default async function LandingPage() {
           Create, Connect &amp; Automate AI Agents Instantly
         </h1>
         <p className="max-w-[600px] text-body-l text-muted-foreground">
-          Build personal AI agents, connect them to Gmail, Slack, Notion and Jira, and let them work for
-          you: on demand, on a schedule, or on their own virtual machine.
+          Build personal AI agents, connect them to Gmail, Notion and Jira, give each its own Linux VM to
+          run code on, and let them work for you: on demand or on a schedule.
         </p>
         <div className="flex flex-col justify-center gap-3 sm:flex-row">
           <Link href={APP_HREF} className={cn(buttonVariants(), big)}>
@@ -140,7 +136,7 @@ export default async function LandingPage() {
             <RunStepRow state="done" label="Searched Gmail for unread messages" time="0:02" />
             <RunStepRow state="done" label="Read 5 emails and grouped 2 duplicates" time="0:06" />
             <RunStepRow state="current" label="Writing your morning digest…" time="0:09" />
-            <RunStepRow state="pending" label="Post digest to #daily in Slack" time={null} />
+            <RunStepRow state="pending" label="Deliver the digest to your Inbox" time={null} />
           </ol>
         </div>
       </section>
@@ -174,18 +170,8 @@ export default async function LandingPage() {
         </div>
       </section>
 
-      {/* 23-landing-pricing */}
-      <Pricing appHref={APP_HREF} />
-
       <footer className="relative mx-auto flex max-w-[1040px] flex-wrap justify-between gap-3 border-t p-6">
         <span className="text-body-s text-muted-foreground">© 2026 Omnix</span>
-        <div className="flex gap-5 text-body-s">
-          {["Docs", "Privacy", "Terms"].map((label) => (
-            <a key={label} href="#how" className="text-muted-foreground no-underline hover:text-foreground">
-              {label}
-            </a>
-          ))}
-        </div>
       </footer>
     </div>
   );

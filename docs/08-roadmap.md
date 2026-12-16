@@ -193,7 +193,7 @@ back, but the fallback has only been exercised as far as the auth wall.
 
 - [x] Usage tracking + per-plan limits; usage page. Tokens per user by month and day (D68) with a fallback model (D69), VM time (D55), and the plan read from `subscriptions` (`lib/billing/plan.ts`). The page's invoices are still sample data until billing exists
 - [ ] Billing (**Open**: pricing model)
-- [ ] Marketplace: publish agent as template, install template (no credentials copied)
+- [ ] Marketplace: publish agent as template, install template (no credentials copied). For now the page is **Templates**: six built-in templates that work today (`lib/templates.ts`), with Data analyst first
 - [ ] Long-term memory
 - [ ] Security checklist complete ([security](07-security.md#checklist-before-any-public-deployment))
 - [ ] Google verification complete (for public Gmail)

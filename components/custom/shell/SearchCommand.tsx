@@ -29,7 +29,7 @@ const PAGES = [
   { label: "Create new agent", href: "/workspace/create-agent", icon: Plus },
   { label: "Inbox", href: "/workspace/inbox", icon: Inbox },
   { label: "Integrations", href: "/workspace/integrations", icon: Plug },
-  { label: "Marketplace", href: "/workspace/marketplace", icon: Store },
+  { label: "Templates", href: "/workspace/marketplace", icon: Store },
   { label: "Settings", href: "/workspace/settings", icon: Settings },
 ];
 

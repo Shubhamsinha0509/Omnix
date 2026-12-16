@@ -121,7 +121,7 @@ export function ProfileMenu({ user, onNavigate }: { user: ShellUser; onNavigate?
           </DropdownMenuItem>
           <DropdownMenuItem render={<Link href="/workspace/usage" onClick={onNavigate} />}>
             <CreditCard />
-            Usage &amp; billing
+            Usage
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <div className="flex items-center gap-3 px-3 py-1.5">

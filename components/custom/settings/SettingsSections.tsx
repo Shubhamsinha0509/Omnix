@@ -3,17 +3,15 @@
 import { useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { Bell, CreditCard, Download, KeyRound, Loader2, Monitor, Moon, Palette, Plus, Sun, Trash2, User } from "lucide-react";
+import { CreditCard, Download, Loader2, Monitor, Moon, Palette, Sun, Trash2, User } from "lucide-react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
-import { ComingSoonButton } from "@/components/custom/design/ComingSoonButton";
 import { setReduceMotion } from "@/components/theme-provider";
 import { signOut } from "next-auth/react";
 import { deleteAccount, updateProfile } from "@/app/workspace/settings/actions";
-import { MOCK_API_KEYS, MOCK_NOTIFICATION_PREFS } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
 
 const card = "flex scroll-mt-6 flex-col rounded-lg border bg-card p-6 shadow-sm";
@@ -21,14 +19,12 @@ const card = "flex scroll-mt-6 flex-col rounded-lg border bg-card p-6 shadow-sm"
 const SECTIONS = [
   { id: "profile", label: "Profile", icon: User },
   { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "api-keys", label: "API keys", icon: KeyRound },
-  { id: "billing", label: "Billing", icon: CreditCard },
-  { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "billing", label: "Usage", icon: CreditCard },
   { id: "your-data", label: "Your data", icon: Download },
   { id: "delete-account", label: "Delete account", icon: Trash2 },
 ] as const;
 
-/** The settings menu (`nav` in 18-settings); Billing lives on its own page. */
+/** The settings menu (`nav` in 18-settings); Usage lives on its own page. */
 export function SettingsNav() {
   const [active, setActive] = useState<string>("profile");
   return (
@@ -191,10 +187,6 @@ export function ProfileSection({ name, email }: { name: string; email: string })
         >
           {(value.trim() || name).charAt(0).toUpperCase()}
         </span>
-        {/* TODO(backend): profile photos (the sign-in provider's image is stored, not shown). */}
-        <ComingSoonButton variant="outline" size="sm" message="Changing your photo is coming soon">
-          Change photo
-        </ComingSoonButton>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <label className="flex flex-col gap-1.5">
@@ -274,69 +266,6 @@ export function AppearanceSection() {
           aria-label="Reduce motion"
         />
       </div>
-    </section>
-  );
-}
-
-/** API keys: designed, not built (MOCK_API_KEYS). */
-export function ApiKeysSection() {
-  return (
-    <section id="api-keys" className={cn(card, "gap-4")}>
-      <div className="flex items-center gap-3">
-        <div className="flex flex-1 flex-col">
-          <h2 className="text-h2 font-semibold">API keys</h2>
-          <p className="text-body-s text-muted-foreground">
-            Use a key to run agents from your own code. Keep it secret.
-          </p>
-        </div>
-        <ComingSoonButton size="sm" message="API keys are coming soon">
-          <Plus className="size-3.5" />
-          Create key
-        </ComingSoonButton>
-      </div>
-      <div className="divide-y rounded-lg border bg-card">
-        {MOCK_API_KEYS.length === 0 ? (
-          <div className="flex min-h-[52px] items-center gap-3 px-4 py-3 text-muted-foreground">
-            <KeyRound className="size-4" />
-            <span className="flex-1 text-body-s">No API keys yet.</span>
-          </div>
-        ) : (
-          MOCK_API_KEYS.map((key) => (
-            <div key={key.id} className="flex min-h-[52px] items-center gap-3 px-4 py-3">
-              <KeyRound className="size-4 text-muted-foreground" />
-              <span className="flex flex-1 flex-col">
-                <span className="font-medium">{key.name}</span>
-                <span className="font-mono text-caption text-muted-foreground">{key.preview}</span>
-              </span>
-              <span className="hidden text-body-s text-muted-foreground md:inline">
-                Created {key.createdAt}
-                {key.lastUsed ? ` · used ${key.lastUsed}` : ""}
-              </span>
-              <Button variant="ghost" size="icon" aria-label="Delete key" disabled>
-                <Trash2 className="size-4" />
-              </Button>
-            </div>
-          ))
-        )}
-      </div>
-    </section>
-  );
-}
-
-/** Notifications: designed, not built (MOCK_NOTIFICATION_PREFS). */
-export function NotificationsSection() {
-  return (
-    <section id="notifications" className={cn(card, "gap-1")}>
-      <h2 className="pb-2 text-h2 font-semibold">Notifications</h2>
-      {MOCK_NOTIFICATION_PREFS.map((pref) => (
-        <div key={pref.key} className="flex items-center gap-3 py-2.5">
-          <span className="flex flex-1 flex-col">
-            <span className="font-medium">{pref.title}</span>
-            <span className="text-body-s text-muted-foreground">{pref.note}</span>
-          </span>
-          <Switch checked={pref.on} disabled aria-label={`${pref.title} (coming soon)`} />
-        </div>
-      ))}
     </section>
   );
 }

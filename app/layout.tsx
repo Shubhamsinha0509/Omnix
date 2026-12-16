@@ -9,7 +9,7 @@ import { Toaster } from "@/components/ui/toast";
 export const metadata: Metadata = {
   title: "Omnix — AI agents that work for you",
   description:
-    "Create AI agents, connect them to Gmail, Slack, Notion and Jira, and let them work on demand, on a schedule, or on their own virtual machine.",
+    "Create AI agents, connect them to Gmail, Notion and Jira, give each its own Linux VM to run code on, and let them work on demand or on a schedule.",
 };
 
 // The names match the tokens in globals.css: --font-sans, --font-display, --font-mono.
