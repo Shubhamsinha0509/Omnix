@@ -9,7 +9,6 @@ import { hasEncryptionKey } from "@/lib/crypto";
 import { listConnections } from "@/lib/integrations/connections";
 import { hasGoogleOAuth } from "@/lib/integrations/google";
 import { MCP_SERVERS, cachedMcpTools, isMcpServerConfigured, mcpProvider } from "@/lib/mcp";
-import { MOCK_INTEGRATIONS } from "@/lib/mock-data";
 import { devOnly } from "@/lib/setup";
 
 type Props = {
@@ -78,8 +77,14 @@ export default async function IntegrationsPage({ searchParams }: Props) {
 
   // Each connected MCP server reports its own tools, so the count comes from the cache
   // rather than from anything we wrote down (lib/mcp/tools.ts).
+  // A server this deployment can't connect to (Slack without its app, D48) isn't shown,
+  // unless the user is already connected to it.
+  const shownServers = MCP_SERVERS.filter((server) => {
+    const { active, broken } = pick(mcpProvider(server.id));
+    return isMcpServerConfigured(server) || Boolean(active ?? broken);
+  });
   const mcpViews: IntegrationView[] = await Promise.all(
-    MCP_SERVERS.map(async (server) => {
+    shownServers.map(async (server) => {
       const { active, broken } = pick(mcpProvider(server.id));
       const configured = isMcpServerConfigured(server);
       const cached = active ? await cachedMcpTools(active.id) : null;
@@ -105,21 +110,6 @@ export default async function IntegrationsPage({ searchParams }: Props) {
       } satisfies IntegrationView;
     }),
   );
-
-  // Whatever is left is still a picture of an app we haven't built (lib/mock-data.ts).
-  const mockViews: IntegrationView[] = MOCK_INTEGRATIONS.map((integration) => ({
-    key: integration.key,
-    name: integration.name,
-    description: integration.description,
-    mark: integration.mark,
-    color: integration.color,
-    connection: null,
-    broken: null,
-    toolCount: 0,
-    connectHref: null,
-    disabledReason: "Coming soon.",
-    mock: true,
-  }));
 
   return (
     <div className="relative overflow-hidden">
@@ -148,7 +138,7 @@ export default async function IntegrationsPage({ searchParams }: Props) {
           </p>
         )}
         <Connections
-          integrations={[gmailView, ...mcpViews, ...mockViews]}
+          integrations={[gmailView, ...mcpViews]}
           encryptionReady={encryptionReady}
         />
       </PageWrap>

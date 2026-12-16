@@ -5,7 +5,6 @@ import {
   CalendarClock,
   Check,
   Cpu,
-  History,
   Loader2,
   Lock,
   Plug,
@@ -20,7 +19,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ModelChip } from "@/components/custom/design/Chips";
 import { updateAgent, updateAgentTool } from "@/app/workspace/actions";
 import type { SafeConnection } from "@/lib/integrations/connections";
-import { MOCK_AGENT_SETTINGS } from "@/lib/mock-data";
 import type { TaskView } from "@/lib/tasks";
 import type { ToolSetting } from "@/lib/tools";
 import { AgentSchedule } from "./AgentSchedule";
@@ -250,17 +248,6 @@ export default function AgentConfigPanel({
                 <AskBeforeWriting agentId={agent.id} tools={tools} />
               </SettingRow>
               <VmSettingRow key={toolsKey} agentId={agent.id} agentName={agent.name} vm={vm} />
-              <SettingRow
-                icon={History}
-                title="Remember past chats"
-                note={`Uses earlier chats with ${agent.name} as context.`}
-              >
-                <Switch
-                  checked={MOCK_AGENT_SETTINGS.rememberPastChats}
-                  disabled
-                  aria-label="Remember past chats (coming soon)"
-                />
-              </SettingRow>
             </div>
             <DeleteAgent agent={agent} conversationCount={conversationCount} />
           </TabsContent>

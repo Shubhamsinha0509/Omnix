@@ -193,7 +193,7 @@ back, but the fallback has only been exercised as far as the auth wall.
 
 - [ ] Usage tracking + per-plan limits; usage page
 - [ ] Billing (**Open**: pricing model)
-- [ ] Marketplace: publish agent as template, install template (no credentials copied)
+- [ ] Marketplace: publish agent as template, install template (no credentials copied). For now the page is **Templates**: six built-in templates that work today (`lib/templates.ts`), with Data analyst first
 - [ ] Long-term memory
 - [ ] Security checklist complete ([security](07-security.md#checklist-before-any-public-deployment))
 - [ ] Google verification complete (for public Gmail)

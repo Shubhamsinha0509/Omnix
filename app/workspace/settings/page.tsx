@@ -1,10 +1,8 @@
 import { PageWrap } from "@/components/custom/design/HeroWash";
 import {
-  ApiKeysSection,
   AppearanceSection,
   DeleteAccountSection,
   type ExportRefusal,
-  NotificationsSection,
   ProfileSection,
   SettingsNav,
   YourDataSection,
@@ -30,8 +28,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <div className="flex min-w-0 flex-1 flex-col gap-6">
           <ProfileSection name={user.name ?? ""} email={user.email} />
           <AppearanceSection />
-          <ApiKeysSection />
-          <NotificationsSection />
           <YourDataSection refusal={refusal} />
           <DeleteAccountSection email={user.email} />
         </div>

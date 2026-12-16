@@ -1,17 +1,13 @@
 import { Check } from "lucide-react";
 import { format } from "date-fns";
 
-import { Badge } from "@/components/ui/badge";
-import { ComingSoonButton } from "@/components/custom/design/ComingSoonButton";
 import { PageWrap } from "@/components/custom/design/HeroWash";
 import { UsageMeter } from "@/components/custom/design/UsageMeter";
 import { AgentAvatar } from "@/components/custom/workspace/AgentAvatar";
 import { getCurrentUser } from "@/lib/auth";
 import { planFor } from "@/lib/billing";
-import { MOCK_INVOICES } from "@/lib/mock-data";
-import { PRICING_PLANS, type PlanAllowances } from "@/lib/pricing";
+import type { PlanAllowances } from "@/lib/pricing";
 import { getMonthlyUsage } from "@/lib/usage";
-import { cn } from "@/lib/utils";
 
 function Feature({ children }: { children: React.ReactNode }) {
   return (
@@ -29,10 +25,10 @@ function scheduledTasks(allowance: PlanAllowances["scheduledTasks"]) {
 }
 
 /**
- * Usage & billing (design/reference/17-usage-billing.html). Usage is real, from the run
- * log; the plans and their allowances are the same ones the landing page shows
- * (lib/pricing.ts), and which plan you're on is the one in `subscriptions` (`planFor`).
- * Upgrades and invoices are still mock (MOCK_INVOICES in lib/mock-data.ts).
+ * Usage (design/reference/17-usage-billing.html, without its billing half). Usage is real,
+ * from the run log; the plan's allowances are lib/pricing.ts, and which plan you're on is
+ * the one in `subscriptions` (`planFor`). There is no billing, so no upgrade, plan prices
+ * or invoices are shown.
  */
 export default async function UsagePage() {
   const user = await getCurrentUser();
@@ -46,8 +42,8 @@ export default async function UsagePage() {
   return (
     <PageWrap>
       <div className="flex flex-col gap-1">
-        <h1 className="font-display text-h1 font-semibold tracking-[-0.015em]">Usage &amp; billing</h1>
-        <p className="text-muted-foreground">Track usage and manage your plan.</p>
+        <h1 className="font-display text-h1 font-semibold tracking-[-0.015em]">Usage</h1>
+        <p className="text-muted-foreground">What your agents have used this month, against your plan.</p>
       </div>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -57,10 +53,6 @@ export default async function UsagePage() {
               <span className="text-caption font-medium text-muted-foreground">Current plan</span>
               <span className="font-display text-h1 font-semibold tracking-[-0.015em]">{current.name}</span>
             </div>
-            {/* TODO(backend): billing. */}
-            <ComingSoonButton variant="brand" message="Billing is coming soon">
-              Upgrade plan
-            </ComingSoonButton>
           </div>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             <Feature>{allowances.tokensPerMonth.toLocaleString()} tokens a month</Feature>
@@ -115,60 +107,6 @@ export default async function UsagePage() {
         )}
       </section>
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-h2 font-semibold">Plans</h2>
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-          {PRICING_PLANS.map((plan) => {
-            const isCurrent = plan.id === current.id;
-            return (
-              <div
-                key={plan.id}
-                className={cn(
-                  "flex flex-col gap-3 rounded-lg border bg-card p-6",
-                  plan.popular && "border-brand",
-                )}
-              >
-                <div className="flex items-center">
-                  <span className="flex-1 text-h3 font-semibold">{plan.name}</span>
-                  {isCurrent ? (
-                    <Badge variant="neutral">Current</Badge>
-                  ) : (
-                    <span className="font-semibold">
-                      {plan.monthly === 0 ? "Free" : `$${plan.monthly} / month`}
-                    </span>
-                  )}
-                </div>
-                <ul className="m-0 flex list-none flex-col gap-2 p-0">
-                  {plan.features
-                    .filter((feature) => feature.included)
-                    .map((feature) => (
-                      <Feature key={feature.text}>{feature.text}</Feature>
-                    ))}
-                </ul>
-                <div className="flex-1" />
-                {!isCurrent && (
-                  <ComingSoonButton variant="brand" className="self-start" message="Billing is coming soon">
-                    {plan.cta}
-                  </ComingSoonButton>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <h2 className="text-h2 font-semibold">Invoices</h2>
-        <div className="rounded-lg border bg-card p-6 text-center">
-          <p className="text-muted-foreground">
-            {MOCK_INVOICES.length === 0
-              ? current.id === "free"
-                ? "No invoices yet. You’re on the free plan."
-                : "No invoices yet."
-              : null}
-          </p>
-        </div>
-      </section>
     </PageWrap>
   );
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bot, House, Inbox, Layers, Plug, Plus, Search, Store, Zap } from "lucide-react";
+import { Bot, House, Inbox, Plug, Plus, Search, Store, Zap } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
 import { AgentAvatar } from "@/components/custom/workspace/AgentAvatar";
@@ -100,14 +100,6 @@ export function SidebarContent({ agents, unread, user, tokensUsedPercent, onNavi
       >
         Agents
       </NavItem>
-      <NavItem
-        href="/workspace/workspaces"
-        active={within("/workspace/workspaces")}
-        icon={<Layers />}
-        onNavigate={onNavigate}
-      >
-        Workspaces
-      </NavItem>
       <button
         type="button"
         onClick={() => {
@@ -180,7 +172,7 @@ export function SidebarContent({ agents, unread, user, tokensUsedPercent, onNavi
         icon={<Store />}
         onNavigate={onNavigate}
       >
-        Marketplace
+        Templates
       </NavItem>
 
       <Link
