@@ -232,11 +232,62 @@ async function main() {
       check("paths outside home are refused", "error" in escape1, escape1);
       const escape2 = await sandboxTools.sandboxReadFile.execute(ctx, { path: "../../etc/passwd" });
       check("so are ../ escapes", "error" in escape2, escape2);
-      const browser = await sandboxTools.sandboxOpenBrowser.execute(ctx, { url: "https://example.com" });
-      check("open_browser opens a page", "output" in browser, browser);
+      const browser = await sandboxTools.sandboxOpenBrowser.execute(ctx, { url: "https://github.com" });
+      check("open_browser opens an allowed page", "output" in browser, browser);
       console.log(`       window title: ${"output" in browser ? JSON.stringify((browser.output as { windowTitle: string }).windowTitle) : "-"}`);
+      const blockedPage = await sandboxTools.sandboxOpenBrowser.execute(ctx, { url: "https://example.com" });
+      check("…and says why it won't open one off the allow-list", "error" in blockedPage && blockedPage.error.includes("web.fetch"), blockedPage);
       const notWeb = await sandboxTools.sandboxOpenBrowser.execute(ctx, { url: "file:///etc/passwd" });
       check("open_browser refuses non-web addresses", "error" in notWeb, notWeb);
+
+      section("Lockdown (live, D70)");
+      const curl = (url: string) =>
+        run("bash", `curl -s -o /dev/null -w '%{http_code}' --max-time 10 ${url} || echo " failed"`);
+      const codeOf = (result: Awaited<ReturnType<typeof run>>) => ("output" in result ? (result.output as Out).stdout.trim() : "");
+      check("the VM reaches Python's package index", codeOf(await curl("https://pypi.org/simple/pandas/")) === "200");
+      check("…and raw files on GitHub", codeOf(await curl("https://raw.githubusercontent.com/mwaskom/seaborn-data/master/tips.csv")) === "200");
+      check("…but not other sites", codeOf(await curl("https://example.com")).includes("failed"));
+      check("…nor private addresses", codeOf(await curl("http://10.0.0.1/")).includes("failed"));
+      const sudo = await run("bash", "sudo -n true && echo ROOT || echo NO_SUDO");
+      check("the agent's code can't use sudo", "output" in sudo && (sudo.output as Out).stdout.includes("NO_SUDO"), sudo);
+
+      // A server the agent starts must not be reachable from the internet.
+      const locked = await Sandbox.connect((await providerIdOf())!);
+      await locked.commands.run("cd /home/user && python3 -m http.server 8000", { background: true, timeoutMs: 0 });
+      await locked.wait(2000);
+      const inside = await run("bash", "curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/");
+      check("a server in the VM works inside it", codeOf(inside) === "200", inside);
+      const reach = async (url: string) => {
+        try {
+          return (await fetch(url, { signal: AbortSignal.timeout(10_000) })).status;
+        } catch {
+          return "unreachable";
+        }
+      };
+      check("…but can't be reached from outside", (await reach(`https://${locked.getHost(8000)}/`)) === "unreachable");
+      const screen = await vmLib.openSandboxScreen(user.id, agent.id);
+      check(
+        "the live screen still can",
+        "screen" in screen && (await reach(screen.screen.viewUrl)) === 200,
+        "screen" in screen ? "ok" : screen,
+      );
+
+      // The open internet, switched on while the VM runs, and off again.
+      await db.update(agents).set({ vmOpenInternet: true }).where(eq(agents.id, agent.id));
+      await vmLib.applyVmNetwork(user.id, agent.id, true);
+      check("with the open internet it reaches other sites", codeOf(await curl("https://example.com")) === "200");
+      check("…still not private addresses", codeOf(await curl("http://10.0.0.1/")).includes("failed"));
+      await vmLib.applyVmNetwork(user.id, agent.id, false);
+      await db.update(agents).set({ vmOpenInternet: false }).where(eq(agents.id, agent.id));
+      check("switched off, other sites are blocked again", codeOf(await curl("https://example.com")).includes("failed"));
+
+      // A resumed VM is locked down again (the rules are rebuilt, not assumed).
+      await vmLib.pauseSandbox(user.id, agent.id);
+      const back = await vmLib.startSandbox(user.id, agent.id);
+      check("it resumes", "vm" in back && back.vm.status === "running", back);
+      const sudoAfter = await run("bash", "sudo -n true && echo ROOT || echo NO_SUDO");
+      check("after a resume the code still can't use sudo", "output" in sudoAfter && (sudoAfter.output as Out).stdout.includes("NO_SUDO"));
+      check("…and other sites are still blocked", codeOf(await curl("https://example.com")).includes("failed"));
     } else {
       console.log("\n(skipping live checks; pass --live to start a real VM)");
     }

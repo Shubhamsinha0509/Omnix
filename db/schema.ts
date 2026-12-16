@@ -39,6 +39,8 @@ export const agents = pgTable("agents", {
   avatarSeed: text("avatar_seed")
     .notNull()
     .default(sql`substr(md5(random()::text), 1, 8)`),
+  // The VM may reach any site, not just the allow-list; every program then asks first (D70).
+  vmOpenInternet: boolean("vm_open_internet").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

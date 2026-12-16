@@ -45,6 +45,23 @@ async function main() {
   check("reading files in the VM doesn't ask", egressCheck("sandbox.read_file", { path: "a" }, priv) === null);
   check("non-web URLs never count as the user's", egressCheck("web.fetch", { url: "file:///etc/passwd" }, { privateAccess: true, userUrls: userUrls(["file:///etc/passwd"]) }) !== null);
 
+  console.log("\n== The VM's internet (D70)");
+  const wide = { privateAccess: false, openInternet: true, userUrls: own };
+  check("open internet: every program asks", egressCheck("sandbox.run_code", { language: "python", code: "1" }, wide) !== null);
+  check("…but reading its files doesn't", egressCheck("sandbox.read_file", { path: "a" }, wide) === null);
+  check("…and web.fetch is unaffected (it runs on the server)", egressCheck("web.fetch", { url: "https://a.example/" }, wide) === null);
+  check("allow-list only: code runs as trusted", egressCheck("sandbox.run_code", { language: "python", code: "1" }, { ...wide, openInternet: false }) === null);
+
+  const { isAllowedHost, vmNetwork } = await import("@/lib/sandbox/network");
+  check("pypi is allowed", isAllowedHost("pypi.org") && isAllowedHost("files.pythonhosted.org"));
+  check("GitHub's raw files are allowed (wildcard)", isAllowedHost("raw.githubusercontent.com") && isAllowedHost("API.GitHub.com."));
+  check("a look-alike isn't", !isAllowedHost("evilgithub.com") && !isAllowedHost("github.com.evil.example") && !isAllowedHost("githubusercontent.com"));
+  check("other sites aren't", !isAllowedHost("example.com") && !isAllowedHost("169.254.169.254"));
+  const closed = vmNetwork(false);
+  check("closed: everything denied except the list", closed.denyOut.includes("0.0.0.0/0") && Boolean(closed.allowOut?.includes("pypi.org")));
+  const wideNet = vmNetwork(true);
+  check("open: no allow-list, private and metadata ranges still denied", !wideNet.allowOut && wideNet.denyOut.includes("169.254.0.0/16") && !wideNet.denyOut.includes("0.0.0.0/0"));
+
   console.log("\n== Your agents");
   for (const agent of await db.select().from(agents)) {
     const tools = await resolveAgentTools(agent);

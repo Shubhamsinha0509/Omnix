@@ -1,9 +1,11 @@
 import { and, eq } from "drizzle-orm";
 import { Sandbox, SandboxNotFoundError } from "@e2b/desktop";
 
-import { db, sandboxes, type SandboxRow } from "@/db";
+import { agents, db, sandboxes, type SandboxRow } from "@/db";
 import { recordVmStretch, vmBudget, vmCapMessage } from "@/lib/vm-usage";
 import { setupNotice } from "@/lib/setup";
+
+import { lockDownVm, vmNetwork } from "./network";
 
 /**
  * Each agent's own VM (D15, docs/06-virtual-machines.md): an E2B desktop sandbox, so it can
@@ -238,12 +240,19 @@ export async function startSandbox(userId: number, agentId: string): Promise<San
 
   const startedAt = new Date();
   try {
+    const [agent] = await db
+      .select({ openInternet: agents.vmOpenInternet })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.userId, userId)));
+    const openInternet = agent?.openInternet ?? false;
     let vm: Sandbox | null = null;
+    let resumed = false;
 
     // A paused VM comes back with its files and memory; connecting resumes it.
     if (row.providerId) {
       try {
         vm = await Sandbox.connect(row.providerId, { timeoutMs: runFor });
+        resumed = true;
       } catch (error) {
         // Gone on E2B's side (killed elsewhere): start a fresh one below.
         if (!(error instanceof SandboxNotFoundError)) throw error;
@@ -258,9 +267,20 @@ export async function startSandbox(userId: number, agentId: string): Promise<San
       resolution: RESOLUTION,
       // The live screen is an iframe, and a browser can't add E2B's traffic-token header
       // to one, so the VM's addresses must accept traffic without it (D51). The screen
-      // itself still needs a fresh password on every open.
-      network: { allowPublicTraffic: true },
+      // itself still needs a fresh password on every open. Every other port is closed by
+      // the firewall lockDownVm puts in, and outbound traffic is limited (D70).
+      network: { allowPublicTraffic: true, ...vmNetwork(openInternet) },
     });
+
+    // Before anything else runs in it: a VM that can't be locked down isn't used. A new
+    // one is thrown away; a resumed one is paused again, so its files are kept.
+    try {
+      await lockDownVm(vm, openInternet, resumed);
+    } catch (error) {
+      const id = vm.sandboxId;
+      await (resumed ? Sandbox.pause(id) : Sandbox.kill(id)).catch(() => {});
+      throw error;
+    }
 
     // New or resumed: a VM made before D67, or whose install failed, gets it now.
     await prepareVm(vm);
@@ -578,6 +598,23 @@ export async function enforceVmCaps() {
     if (over.get(userId) && "vm" in (await pauseSandbox(userId, agentId))) stopped++;
   }
   return stopped;
+}
+
+/**
+ * Applies a changed open-internet setting to a VM that is running now (D70). A paused or
+ * stopped VM gets it when it next starts. Throws if E2B refuses, so the setting isn't
+ * saved as on while the VM still has the old rules.
+ */
+export async function applyVmNetwork(userId: number, agentId: string, openInternet: boolean) {
+  const row = await readRow(userId, agentId);
+  if (row?.status !== "running" || !row.providerId || !hasSandboxKey()) return;
+  try {
+    await Sandbox.updateNetwork(row.providerId, vmNetwork(openInternet));
+  } catch (error) {
+    // Paused by E2B since our record was written: it gets the rules when it resumes.
+    if (error instanceof SandboxNotFoundError) return;
+    throw error;
+  }
 }
 
 /**

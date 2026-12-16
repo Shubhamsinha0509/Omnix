@@ -46,7 +46,7 @@ export type AgentConfig = {
 export type ConfigTab = "instructions" | "tools" | "schedule" | "settings";
 
 type Props = AgentConfig & {
-  agent: { id: string; name: string; instructions: string; avatarSeed: string };
+  agent: { id: string; name: string; instructions: string; avatarSeed: string; vmOpenInternet: boolean };
   tab: ConfigTab;
   onTabChange: (tab: ConfigTab) => void;
   onClose: () => void;
@@ -147,13 +147,13 @@ export default function AgentConfigPanel({
   const [saved, setSaved] = useState(false);
   const [isSaving, startSaving] = useTransition();
 
-  const vm = vmStateOf(tools);
+  const vm = vmStateOf(tools, agent.vmOpenInternet);
   /**
    * Changes whenever the saved tool settings do. The Tools tab and the VM row keep their
    * own working copy, so they start over from the server's when this changes (the VM
    * switch changes several tools at once).
    */
-  const toolsKey = tools.map((tool) => `${tool.key}:${tool.enabled}:${tool.approval}`).join("|");
+  const toolsKey = `${agent.vmOpenInternet}|` + tools.map((tool) => `${tool.key}:${tool.enabled}:${tool.approval}`).join("|");
 
   const changed =
     draft.name !== agent.name ||

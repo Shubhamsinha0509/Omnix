@@ -15,8 +15,8 @@ single-developer deployment.
 
 | ID | Risk | Type | Severity | Status |
 |---|---|---|---|---|
-| R-01 | Sandbox has unrestricted outbound internet | Security / abuse | **Critical** | CONFIRMED |
-| R-02 | Sandbox accepts unauthenticated inbound traffic | Security | **Critical** | CONFIRMED |
+| R-01 | Sandbox has unrestricted outbound internet | Security / abuse | **Critical** | **FIXED** (D70) |
+| R-02 | Sandbox accepts unauthenticated inbound traffic | Security | **Critical** | **FIXED** (D70) |
 | R-03 | `MOCK_CURRENT_PLAN_ID` wired into live enforcement | Architecture / commercial | **Critical** | **FIXED** |
 | R-04 | Module-level mutable state shared across tenants | Architecture | High | CONFIRMED |
 | R-05 | `approvals.resume` holds private content with no sweep | Privacy | High | CONFIRMED |
@@ -48,7 +48,7 @@ single-developer deployment.
 
 ## Security risks
 
-### R-01 — Sandbox has unrestricted outbound internet — CRITICAL, CONFIRMED
+### R-01 — Sandbox has unrestricted outbound internet — CRITICAL, FIXED (D70)
 
 `lib/sandbox/index.ts` calls `Sandbox.create` with `timeoutMs`, `lifecycle`, `metadata`,
 `resolution` and `network` only. There is no egress allow-list anywhere in the codebase, and
@@ -69,7 +69,11 @@ This is independent of prompt injection - a user can simply ask for it.
 **Fix:** deny-by-default `allowedHosts` in a `SandboxSpec`, with a small default allow-list
 and an explicit per-agent opt-in for open internet. Roadmap Phase 4.
 
-### R-02 — Sandbox accepts unauthenticated inbound traffic — CRITICAL, CONFIRMED
+**Fixed (D70, 16 December 2026):** an E2B allow-list by default (`lib/sandbox/network.ts`), a
+per-agent **Open internet** switch that makes every program ask first, and private ranges
+always refused. Checked live.
+
+### R-02 — Sandbox accepts unauthenticated inbound traffic — CRITICAL, FIXED (D70)
 
 `network: { allowPublicTraffic: true }` in `lib/sandbox/index.ts`. The comment explains why:
 the live screen is an iframe, and a browser cannot attach E2B's traffic-token header to one
@@ -83,6 +87,11 @@ memory, downloaded data and generated reports live.
 
 **Fix:** proxy the screen through an authenticated Omnix route (short-lived signed URL, then
 a server-side relay) and set `allowPublicTraffic: false`. Roadmap Phase 4.
+
+**Fixed differently (D70, 16 December 2026):** a relay isn't possible on Vercel (no
+WebSockets), so the VM keeps public URLs but an iptables chain inside it drops inbound
+traffic except the screen (6080) and envd (49983), and the agent's user loses sudo so code
+can't undo it. Checked live: a server on port 8000 is unreachable from outside.
 
 ### R-08 — Single static encryption key, no rotation path — High, CONFIRMED
 

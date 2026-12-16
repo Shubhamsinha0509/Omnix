@@ -1,0 +1,1 @@
+ALTER TABLE "agents" ADD COLUMN "vm_open_internet" boolean DEFAULT false NOT NULL;

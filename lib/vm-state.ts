@@ -17,14 +17,25 @@ export type VmState = {
    * (lib/agent/egress.ts, D54).
    */
   guarded: boolean;
+  /**
+   * The VM may reach any site, not just the allow-list (D70). Code then always asks too,
+   * whatever `trusted` says.
+   */
+  openInternet: boolean;
 };
 
-export function vmStateOf(tools: ToolSetting[]): VmState {
+export function vmStateOf(tools: ToolSetting[], openInternet = false): VmState {
   const vm = tools.filter((tool) => tool.key.startsWith("sandbox."));
   return {
     available: vm.length > 0,
     enabled: vm.some((tool) => tool.enabled),
     trusted: vm.find((tool) => tool.key === "sandbox.run_code")?.approval === "never",
     guarded: tools.some((tool) => tool.provider && tool.enabled && !tool.needsConnection),
+    openInternet,
   };
+}
+
+/** True when running code asks first whatever the trust setting says. */
+export function codeAlwaysAsks(vm: VmState) {
+  return vm.guarded || vm.openInternet;
 }

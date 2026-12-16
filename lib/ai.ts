@@ -2,6 +2,7 @@ import OpenAI from "openai";
 
 import type { Agent } from "@/db";
 import { isProduction, type ServerEnv, setupNotice } from "@/lib/setup";
+import { VM_ALLOWED_HOSTS } from "@/lib/sandbox/network";
 
 /**
  * The AI providers Omnix can use (D63). Both speak the OpenAI API, so one SDK is the client
@@ -328,7 +329,7 @@ type PromptOptions = {
    * Set when the agent has its VM tools on (Phase 6): adds how to use the VM well. `task`
    * is the scheduled task this run is for, which gets a folder of its own there.
    */
-  vm?: { canShare: boolean; maxSteps: number; task: { id: string; name: string } | null };
+  vm?: { canShare: boolean; maxSteps: number; openInternet?: boolean; task: { id: string; name: string } | null };
 };
 
 /**
@@ -357,6 +358,9 @@ function vmRules(vm: NonNullable<PromptOptions["vm"]>) {
     "- Every number in your reply must come from your programs' printed output. Print each figure you will report (and how many rows it rests on); if you didn't print it, don't state it. Look at a file's columns before deciding what they mean.",
     "- It has python3 with pandas, matplotlib and requests already installed (don't install them again; `pip install --user` anything else) and bash. There is no Node.js.",
     "- Your VM tools are tool calls you make. They are not commands that exist inside the VM.",
+    vm.openInternet
+      ? "- Your VM can reach any public site. Each program you run waits for the user's approval, so do the work in as few programs as you can."
+      : `- Your VM's internet is limited to ${VM_ALLOWED_HOSTS.join(", ")}; other sites are blocked and fail at once. To use a page or file from elsewhere, read it with web.fetch and save what you need with sandbox.write_file. Don't try to get around the block.`,
     `- You have at most ${vm.maxSteps} turns in this run (each time you call tools is one turn). So do the work in one or two programs: fetch, filter, compare with what you saved last time, and save the results in the same program, instead of printing the data and inspecting it a little at a time. Print only short summaries.`,
   ];
   if (vm.task) {

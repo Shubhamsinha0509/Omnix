@@ -44,7 +44,7 @@ first sandbox tool call ──► create VM (or resume if paused) ──► run 
 ## Safety rules
 
 - **Never** put the user's OAuth tokens or our API keys inside the VM. The VM only gets what a specific tool call needs.
-- Restrict outbound network by default; allow-list per agent where the provider supports it.
+- Restrict outbound network by default; allow-list per agent where the provider supports it. **Built (D70):** outbound only to an allow-list (PyPI, GitHub, Hugging Face, Wikipedia, data.gov) unless the agent's **Open internet** switch is on, and then every program asks first. Inbound, an in-VM firewall lets in only the live screen and E2B's control port, and the agent's user has no sudo. `lib/sandbox/network.ts`; checked live with `npm run verify:vm -- --live`.
 - Hard timeouts on every command; CPU/memory limits.
 - VM data is the user's data: it must be deleted when they delete the agent or their account.
 

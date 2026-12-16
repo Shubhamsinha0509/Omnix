@@ -18,7 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { setAgentVm } from "@/app/workspace/actions";
-import type { VmState } from "@/lib/vm-state";
+import { codeAlwaysAsks, type VmState } from "@/lib/vm-state";
 import { devOnly } from "@/lib/setup";
 
 /**
@@ -40,12 +40,16 @@ export function VmSettingRow({ agentId, agentName, vm }: { agentId: string; agen
   const [error, setError] = useState<string | null>(null);
   const [busy, startSaving] = useTransition();
 
-  const save = (next: { enabled: boolean; trusted: boolean }) => {
+  const save = (next: { enabled: boolean; trusted: boolean; openInternet?: boolean }) => {
     const before = state;
     setState({ ...state, ...next });
     setError(null);
     startSaving(async () => {
-      const result = await setAgentVm(agentId, { enabled: next.enabled, trustCode: next.trusted });
+      const result = await setAgentVm(agentId, {
+        enabled: next.enabled,
+        trustCode: next.trusted,
+        openInternet: next.openInternet,
+      });
       if (result?.error) {
         setState(before);
         setError(result.error);
@@ -109,16 +113,37 @@ export function VmSettingRow({ agentId, agentName, vm }: { agentId: string; agen
               <span className="text-body-s text-muted-foreground">
                 {state.guarded
                   ? `${agentName} can read your connected accounts, so it always asks before running code: code could send what it read to the internet.`
-                  : state.trusted
-                    ? "On: programs run straight away, in chat and in scheduled tasks. The VM holds none of your keys."
-                    : "Off: you approve each program before it runs. Scheduled tasks wait in your Inbox for that."}
+                  : state.openInternet
+                    ? "Its VM is on the open internet, so it always asks before running code."
+                    : state.trusted
+                      ? "On: programs run straight away, in chat and in scheduled tasks. The VM holds none of your keys."
+                      : "Off: you approve each program before it runs. Scheduled tasks wait in your Inbox for that."}
               </span>
             </span>
             <Switch
-              checked={state.trusted && !state.guarded}
-              disabled={busy || state.guarded}
+              checked={state.trusted && !codeAlwaysAsks(state)}
+              disabled={busy || codeAlwaysAsks(state)}
               onCheckedChange={(checked) => save({ enabled: true, trusted: Boolean(checked) })}
               aria-label="Run code without asking"
+            />
+          </div>
+
+          <div className="flex items-start gap-3 rounded-md border p-3">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="font-medium">Open internet</span>
+              <span className="text-body-s text-muted-foreground">
+                {state.openInternet
+                  ? "On: the VM can reach any public site, and you approve every program it runs."
+                  : "Off: the VM reaches only Python packages, GitHub, Hugging Face, Wikipedia and data.gov. Research on the web works either way."}
+              </span>
+            </span>
+            <Switch
+              checked={state.openInternet}
+              disabled={busy}
+              onCheckedChange={(checked) =>
+                save({ enabled: true, trusted: state.trusted, openInternet: Boolean(checked) })
+              }
+              aria-label="Open internet"
             />
           </div>
 
@@ -163,15 +188,19 @@ export function TaskApprovalWarning({
 
   if (!vm.available || !vm.enabled) return null;
 
-  // Trust can't help here: an agent that reads accounts always asks before running code.
-  if (vm.guarded) {
+  // Trust can't help here: an agent that reads accounts, or whose VM is on the open
+  // internet, always asks before running code.
+  if (codeAlwaysAsks(vm)) {
     return (
       <div role="status" className="flex items-start gap-2.5 rounded-lg border border-[#F59E0B]/45 bg-warning-subtle px-4 py-3 text-warning-text dark:border-[#F59E0B]/40">
         <TriangleAlert className="mt-[3px] size-4 shrink-0" aria-hidden="true" />
         <p className="text-body-s">
-          <span className="font-semibold">Runs that use code will wait for you.</span> {agentName} can read your
-          connected accounts, so it asks before running code in its VM, and each such run stops in your Inbox until
-          you approve. Reading and summarising don&apos;t need code.
+          <span className="font-semibold">Runs that use code will wait for you.</span>{" "}
+          {vm.guarded
+            ? `${agentName} can read your connected accounts, so it asks before running code in its VM`
+            : `${agentName}'s VM is on the open internet, so it asks before running code`}
+          , and each such run stops in your Inbox until you approve.
+          {vm.guarded ? " Reading and summarising don't need code." : " Turn off Open internet in Settings to let it run code by itself."}
         </p>
       </div>
     );

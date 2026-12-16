@@ -30,7 +30,7 @@ export default async function AgentTasksPage({ params }: { params: Promise<{ id:
             agentId={agent.id}
             agentName={agent.name}
             tasks={tasks.map(toTaskView)}
-            vm={vmStateOf(tools)}
+            vm={vmStateOf(tools, agent.vmOpenInternet)}
           />
         </div>
       </div>
